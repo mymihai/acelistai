@@ -1,3 +1,8 @@
 name = "acelistai-app"
 main = "worker.js"
 compatibility_date = "2024-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "acelistai-db"
+database_id = "7fb79e91-36d5-4bc3-b966-5bc89a9ad13f"
