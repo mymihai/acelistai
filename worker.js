@@ -26,6 +26,9 @@ label{font-weight:700;font-size:13px;color:#374151} .grid{display:grid;grid-temp
 .out{background:#f0fdfa;border:1.5px solid #99f6e4;border-radius:16px;padding:20px;white-space:pre-wrap;line-height:1.65;font-size:15px;color:#111827}
 .price{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:14px} .price div{border:2px solid #e5e7eb;border-radius:20px;padding:20px;text-align:center;background:#fff} .price .hot{border-color:#f5b90d;background:#fffbeb;transform:scale(1.02)}
 @media(max-width:800px){.hero h1{font-size:44px}.grid,.price{grid-template-columns:1fr}nav{display:none}header{justify-content:center;text-align:center}}
+
+#toTopBtn{position:fixed;bottom:20px;right:20px;z-index:9999;width:60px;height:60px;border-radius:50%;background:#f5b90d;color:#0a1931;border:3px solid #0a1931;font-size:28px;font-weight:900;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center}
+#toTopBtn:active{transform:scale(.92)}
 </style></head><body>
 <header><a href="/" class="logo-wrap" style="text-decoration:none;color:#fff;cursor:pointer" onclick="window.scrollTo({top:0,behavior:'smooth'});return false;"><div class="logo-box">A</div><div class="logo">AceListAI<small>LISTINGS THAT WIN</small></div></a><nav><a href="#gen">Generator</a><a href="#my">My Generations</a><a href="#pricing">Pricing</a></nav><div id="authArea" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15);padding:9px 14px;border-radius:999px;font-size:13px;font-weight:700">Free: 3 total, one time</span><button class="btn btn-outline" onclick="showAuth()">Login</button><button class="btn btn-yellow" onclick="showAuth()">Register</button></div></header>
 <div class="wrap">
@@ -61,7 +64,34 @@ async function generate(){ if(!token){alert('Please Register / Login first.'); s
 async function loadMy(){ if(!token) return; let r=await fetch('/api/my',{headers:{'Authorization':'Bearer '+token}}); let j=await r.json(); if(j.credits!==undefined) document.getElementById('credits').innerText=j.credits; if(j.items) document.getElementById('list').innerHTML = j.items.length? j.items.map(s=>'<div style="background:#f8fafc;padding:14px;border-radius:14px;margin:8px 0;white-space:pre-wrap;border:1px solid #e5e7eb">'+s.title+'\\n\\n'+s.description+'</div>').join('') : 'No generations yet.'; }
 function copySocial(){ navigator.clipboard.writeText(document.getElementById('socialOut').innerText); alert('Social caption copied!'); }
 function copyWebsiteLink(){ var t=document.getElementById('webTitle').innerText; navigator.clipboard.writeText(location.origin+'/?listing='+encodeURIComponent(t)); alert('Website link copied! Send it to buyers.'); }
-function printFlyer(){ var w=window.open('','_blank'); w.document.write('<html><head><title>Flyer</title><style>body{font-family:Arial;padding:40px}h1{font-size:32px}</style></head><body><h1>'+document.getElementById('webTitle').innerText+'</h1><pre style="white-space:pre-wrap;font-family:Arial;font-size:16px;line-height:1.6">'+document.getElementById('flyerOut').innerText+'</pre><p>Generated with AceListAI</p><script>window.print()</scr'+'ipt></body></html>'); w.document.close(); }
+function printFlyer(){ var w=window.open('','_blank'); w.document.write('<html><head><title>Flyer</title><style>body{font-family:Arial;padding:40px}h1{font-size:32px}</style></head><body><h1>'+document.getElementById('webTitle').innerText+'</h1><pre style="white-space:pre-wrap;font-family:Arial;font-size:16px;line-height:1.6">'+document.getElementById('flyerOut').innerText+'</pre><p>Generated with AceListAI</p><script>window.print()</scr'+'ipt>
+<!-- CTA BOTTOM -->
+<div style="background:#0a1931;color:#fff;text-align:center;padding:60px 20px;margin-top:40px">
+<h2 style="font-family:Georgia,serif;font-size:34px;margin:0">Your first 3 listings are on us.</h2>
+<p style="color:#cbd5e1;font-size:18px">No credit card. Just great copy.</p>
+<button class="btn btn-yellow" style="font-size:18px;padding:16px 32px" onclick="window.scrollTo({top:0,behavior:'smooth'});document.getElementById('loc').focus()">Generate Your First Listing →</button>
+</div>
+<!-- FOOTER -->
+<footer style="background:#fff;color:#334155;padding:40px 20px;text-align:center">
+<div style="display:flex;flex-wrap:wrap;gap:40px;justify-content:center;text-align:left;max-width:900px;margin:0 auto">
+<div style="max-width:300px"><div style="font-weight:900;font-size:20px;color:#0a1931">AceListAI</div><p style="font-size:14px;line-height:1.6">AI listing descriptions, social captions, and email subject lines for real estate agents. First 3 listings free.</p></div>
+<div style="display:flex;gap:40px;flex-wrap:wrap">
+<div><p style="font-weight:800;color:#0a1931;margin:0 0 10px">Menu</p><a href="/" style="display:block;color:#334155;text-decoration:none;padding:3px 0">Home</a><a href="/" style="display:block;color:#334155;text-decoration:none;padding:3px 0">Generator</a><a href="/" style="display:block;color:#334155;text-decoration:none;padding:3px 0">Contact</a></div>
+<div><p style="font-weight:800;color:#0a1931;margin:0 0 10px">Help</p><a href="/" style="display:block;color:#334155;text-decoration:none;padding:3px 0">How It Works</a><a href="/" style="display:block;color:#334155;text-decoration:none;padding:3px 0">FAQ</a><a href="/" style="display:block;color:#334155;text-decoration:none;padding:3px 0">Account</a></div>
+<div><p style="font-weight:800;color:#0a1931;margin:0 0 10px">Legal</p><a href="/" style="display:block;color:#334155;text-decoration:none;padding:3px 0">Pricing</a><a href="/" style="display:block;color:#334155;text-decoration:none;padding:3px 0">About</a><a href="/" style="display:block;color:#334155;text-decoration:none;padding:3px 0">Privacy Policy</a><a href="/" style="display:block;color:#334155;text-decoration:none;padding:3px 0">Terms of Service</a></div>
+</div>
+</div>
+<p style="font-size:12px;color:#94a3b8;margin-top:30px">© 2026 AceListAI. All rights reserved.</p>
+</footer>
+<!-- COOKIE BANNER -->
+<div id="cookieBar" style="position:fixed;bottom:0;left:0;right:0;background:#0a1931;color:#fff;padding:14px 20px;display:flex;gap:16px;align-items:center;justify-content:space-between;z-index:9997;flex-wrap:wrap">
+<span style="font-size:14px">We use essential cookies to keep you signed in and make the app work. No tracking or advertising cookies. <a href="/" style="color:#f5b90d">Privacy Policy</a></span>
+<div style="display:flex;gap:10px"><button onclick="document.getElementById('cookieBar').style.display='none';localStorage.setItem('cookie_ok','1')" style="background:#f5b90d;color:#0a1931;border:none;padding:10px 22px;border-radius:20px;font-weight:800;cursor:pointer">Got it</button><button onclick="document.getElementById('cookieBar').style.display='none'" style="background:transparent;color:#fff;border:none;font-size:18px;cursor:pointer">✕</button></div>
+</div>
+<script>if(localStorage.getItem('cookie_ok')==='1'){document.getElementById('cookieBar').style.display='none'}</script>
+
+<button id="toTopBtn" title="Sus" onclick="window.scrollTo({top:0,behavior:'smooth'})">↑</button><div style="position:fixed;bottom:12px;right:16px;z-index:9998;font-size:11px;font-weight:800;color:#0a1931;background:#f5b90d;padding:2px 8px;border-radius:20px">SUS ↑</div>
+</body></html>'); w.document.close(); }
 function copyOut(){ navigator.clipboard.writeText(document.getElementById('out').innerText); alert('Copied!'); }
 renderAuthArea(); checkServer();
 </script></body></html>`;
