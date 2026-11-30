@@ -27,8 +27,6 @@ label{font-weight:700;font-size:13px;color:#374151} .grid{display:grid;grid-temp
 .price{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:14px} .price div{border:2px solid #e5e7eb;border-radius:20px;padding:20px;text-align:center;background:#fff} .price .hot{border-color:#f5b90d;background:#fffbeb;transform:scale(1.02)}
 @media(max-width:800px){.hero h1{font-size:44px}.grid,.price{grid-template-columns:1fr}nav{display:none}header{justify-content:center;text-align:center}}
 
-#toTopBtn{position:fixed;bottom:20px;right:20px;z-index:9999;width:60px;height:60px;border-radius:50%;background:#f5b90d;color:#0a1931;border:3px solid #0a1931;font-size:28px;font-weight:900;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center}
-#toTopBtn:active{transform:scale(.92)}
 </style></head><body>
 <header><a href="/" class="logo-wrap" style="text-decoration:none;color:#fff;cursor:pointer" onclick="window.scrollTo({top:0,behavior:'smooth'});return false;"><div class="logo-box">A</div><div class="logo">AceListAI<small>LISTINGS THAT WIN</small></div></a><nav><a href="#gen">Generator</a><a href="#my">My Generations</a><a href="#pricing">Pricing</a></nav><div id="authArea" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15);padding:9px 14px;border-radius:999px;font-size:13px;font-weight:700">Free: 3 total, one time</span><button class="btn btn-outline" onclick="showAuth()">Login</button><button class="btn btn-yellow" onclick="showAuth()">Register</button></div></header>
 <div class="wrap">
@@ -117,7 +115,7 @@ function printFlyer(){ var w=window.open('','_blank'); w.document.write('<html><
 </div>
 <script>if(localStorage.getItem('cookie_ok')==='1'){document.getElementById('cookieBar').style.display='none'}</script>
 
-<button id="toTopBtn" title="Sus" onclick="window.scrollTo({top:0,behavior:'smooth'})">↑</button><div style="position:fixed;bottom:12px;right:16px;z-index:9998;font-size:11px;font-weight:800;color:#0a1931;background:#f5b90d;padding:2px 8px;border-radius:20px">SUS ↑</div>
+
 </body></html>'); w.document.close(); }
 function copyOut(){ navigator.clipboard.writeText(document.getElementById('out').innerText); alert('Copied!'); }
 renderAuthArea(); checkServer();
