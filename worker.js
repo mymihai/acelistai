@@ -26,7 +26,6 @@ label{font-weight:700;font-size:13px;color:#374151} .grid{display:grid;grid-temp
 .out{background:#f0fdfa;border:1.5px solid #99f6e4;border-radius:16px;padding:20px;white-space:pre-wrap;line-height:1.65;font-size:15px;color:#111827}
 .price{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:14px} .price div{border:2px solid #e5e7eb;border-radius:20px;padding:20px;text-align:center;background:#fff} .price .hot{border-color:#f5b90d;background:#fffbeb;transform:scale(1.02)}
 @media(max-width:800px){.hero h1{font-size:44px}.grid,.price{grid-template-columns:1fr}nav{display:none}header{justify-content:center;text-align:center}}
-
 </style></head><body>
 <header><a href="/" class="logo-wrap" style="text-decoration:none;color:#fff;cursor:pointer" onclick="window.scrollTo({top:0,behavior:'smooth'});return false;"><div class="logo-box">A</div><div class="logo">AceListAI<small>LISTINGS THAT WIN</small></div></a><nav><a href="#gen">Generator</a><a href="#my">My Generations</a><a href="#pricing">Pricing</a></nav><div id="authArea" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15);padding:9px 14px;border-radius:999px;font-size:13px;font-weight:700">Free: 3 total, one time</span><button class="btn btn-outline" onclick="showAuth()">Login</button><button class="btn btn-yellow" onclick="showAuth()">Register</button></div></header>
 <div class="wrap">
@@ -38,30 +37,30 @@ label{font-weight:700;font-size:13px;color:#374151} .grid{display:grid;grid-temp
 <p style="color:#94a3b8;font-size:13px;margin-top:12px">No account needed to try — 3 free listings.<br>Listings active for 90 days. Renew anytime.</p></div>
 <div style="flex:1;min-width:280px;background:#fff;border-radius:20px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.12);border:1px solid #e2e8f0">
 <div style="height:190px;background:linear-gradient(135deg,#0a1931,#1e3a5f);display:flex;align-items:center;justify-content:center;color:#fff;font-size:64px">🏠</div>
-<div style="padding:18px"><b style="font-size:17px;color:#0f172a">Stunning 3-bed family home in Brooklyn</b><div style="color:#f59e0b;font-weight:900;font-size:20px;margin:6px 0">$875,000</div><div style="color:#64748b;font-size:14px">🛏️ 3 beds &nbsp; 🛁 2 baths &nbsp; 📐 1400 sqft</div><div style="color:#94a3b8;font-size:12px;margin-top:8px">acelistai.com/listing/123-main-st-brooklyn</div></div>
+<div style="padding:18px"><b style="font-size:17px;color:#0f172a">Stunning 3-bed family home in Brooklyn</b><div style="color:#f59e0b;font-weight:900;font-size:20px;margin:6px 0">$875,000</div><div style="color:#64748b;font-size:14px">3 beds &nbsp; 2 baths &nbsp; 1400 sqft</div><div style="color:#94a3b8;font-size:12px;margin-top:8px">acelistai.com/listing/123-main-st-brooklyn</div></div>
 </div></div>
 <div class="hero"><div class="badge">✨ AceListAI • Made for USA</div><h1>Create listings <em>that sell</em><br>in 10 seconds</h1><p>AI-powered descriptions for Realtors, Airbnb hosts, Etsy sellers and Property Managers. No writing skills needed.</p><div class="hero-btns"><button class="btn btn-yellow btn-big" onclick="document.getElementById('gen').scrollIntoView({behavior:'smooth'})">Start Free - Get 3 Free Descriptions →</button><button class="btn btn-outline btn-big" onclick="document.getElementById('gen').scrollIntoView({behavior:'smooth'})">How it works</button></div><div class="guarantee">🔒 No credit card required • 30-day money-back guarantee if you used less than 10 credits</div><div class="pills"><span>Zillow ready</span><span>Airbnb ready</span><span>Etsy ready</span><span>American English • USD</span></div></div>
 
 <div class="card" id="gen"><h2>📝 Create your listing</h2><p class="sub">Fill in, Generate, Copy. Done.</p><div class="status">👤 Logged in as: <b id="who">Not logged in</b> &nbsp;|&nbsp; 💳 Credits left: <b id="credits">-</b> &nbsp; <span style="background:#dcfce7;color:#166534;padding:5px 10px;border-radius:999px;font-size:12px;font-weight:800">3 FREE</span></div><br>
 <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px" id="stepBar">
-<button class="stepBtn" data-step="1" onclick="showStep(1)" style="padding:10px 16px;border-radius:12px;border:2px solid #0a1931;background:#0a1931;color:#fff;font-weight:800;cursor:pointer">① Property Details</button>
-<button class="stepBtn" data-step="2" onclick="showStep(2)" style="padding:10px 16px;border-radius:12px;border:1px solid #cbd5e1;background:#fff;color:#475569;font-weight:700;cursor:pointer">② Listing Details</button>
-<button class="stepBtn" data-step="3" onclick="showStep(3)" style="padding:10px 16px;border-radius:12px;border:1px solid #cbd5e1;background:#fff;color:#475569;font-weight:700;cursor:pointer">③ Photos</button>
-<button class="stepBtn" data-step="4" onclick="showStep(4)" style="padding:10px 16px;border-radius:12px;border:1px solid #cbd5e1;background:#fff;color:#475569;font-weight:700;cursor:pointer">④ Agent Details</button>
+<button class="stepBtn" data-step="1" onclick="showStep(1)" style="padding:10px 16px;border-radius:12px;border:2px solid #0a1931;background:#0a1931;color:#fff;font-weight:800;cursor:pointer">1 Property Details</button>
+<button class="stepBtn" data-step="2" onclick="showStep(2)" style="padding:10px 16px;border-radius:12px;border:1px solid #cbd5e1;background:#fff;color:#475569;font-weight:700;cursor:pointer">2 Listing Details</button>
+<button class="stepBtn" data-step="3" onclick="showStep(3)" style="padding:10px 16px;border-radius:12px;border:1px solid #cbd5e1;background:#fff;color:#475569;font-weight:700;cursor:pointer">3 Photos</button>
+<button class="stepBtn" data-step="4" onclick="showStep(4)" style="padding:10px 16px;border-radius:12px;border:1px solid #cbd5e1;background:#fff;color:#475569;font-weight:700;cursor:pointer">4 Agent Details</button>
 </div>
-<div id="step1"><h3 style="margin:0 0 12px">Property Details</h3><div class="grid"><div><label>Address * / Location (City, State)</label><input id="loc" value="Austin, TX"></div><div><label>Price *</label><input id="price" value="1800"></div>
-<div><label>Bedrooms *</label><div style="display:flex;gap:8px;align-items:center"><button type="button" onclick="chg('beds',-1)" style="width:38px;height:38px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:20px;cursor:pointer">-</button><input id="beds" value="2" style="text-align:center"><button type="button" onclick="chg('beds',1)" style="width:38px;height:38px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:20px;cursor:pointer">+</button></div></div>
-<div><label>Bathrooms *</label><div style="display:flex;gap:8px;align-items:center"><button type="button" onclick="chg('baths',-1)" style="width:38px;height:38px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:20px;cursor:pointer">-</button><input id="baths" value="2" style="text-align:center"><button type="button" onclick="chg('baths',1)" style="width:38px;height:38px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:20px;cursor:pointer">+</button></div></div>
-<div><label>Size sqft *</label><input id="sqft" value="950"></div></div>
-<button class="btn btn-yellow" onclick="showStep(2)">Next → Listing Details</button></div>
+<div id="step1"><h3 style="margin:0 0 12px">Property Details</h3><div class="grid"><div><label>Address / Location (City, State)</label><input id="loc" value="Austin, TX"></div><div><label>Price</label><input id="price" value="1800"></div>
+<div><label>Bedrooms</label><div style="display:flex;gap:8px;align-items:center"><button type="button" onclick="chg('beds',-1)" style="width:38px;height:38px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:20px;cursor:pointer">-</button><input id="beds" value="2" style="text-align:center"><button type="button" onclick="chg('beds',1)" style="width:38px;height:38px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:20px;cursor:pointer">+</button></div></div>
+<div><label>Bathrooms</label><div style="display:flex;gap:8px;align-items:center"><button type="button" onclick="chg('baths',-1)" style="width:38px;height:38px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:20px;cursor:pointer">-</button><input id="baths" value="2" style="text-align:center"><button type="button" onclick="chg('baths',1)" style="width:38px;height:38px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:20px;cursor:pointer">+</button></div></div>
+<div><label>Size sqft</label><input id="sqft" value="950"></div></div>
+<button class="btn btn-yellow" onclick="showStep(2)">Next - Listing Details</button></div>
 <div id="step2" style="display:none"><h3 style="margin:0 0 12px">Listing Details</h3><div class="grid"><div><label>Listing Type</label><select id="type"><option>House</option><option>Apartment</option><option>Condo</option><option>Airbnb</option><option>Etsy Product</option><option>Commercial</option></select></div><div><label>Tone</label><select id="tone"><option>Premium</option><option>Friendly</option><option>Luxury</option><option>Short</option><option>Professional</option></select></div></div>
 <label>Key Features</label><textarea id="feat">Big kitchen, nice garden, near school, quiet street, large balcony, parking</textarea><br>
-<button class="btn" style="background:#e2e8f0" onclick="showStep(1)">← Back</button> <button class="btn btn-yellow" onclick="showStep(3)">Next → Photos</button></div>
-<div id="step3" style="display:none"><h3 style="margin:0 0 12px">Photos</h3><p class="sub">Photo upload with AI vision is coming soon. For now, AI writes from your details + features. Add your best features in Step 2 and the description will sell the home.</p><div style="background:#f8fafc;border:2px dashed #cbd5e1;border-radius:16px;padding:24px;text-align:center">📷 Photos — coming soon<br><small style="color:#64748b">Up to 10 photos, AI sees them (like Propity / AgentQuill Pro)</small></div><br>
-<button class="btn" style="background:#e2e8f0" onclick="showStep(2)">← Back</button> <button class="btn btn-yellow" onclick="showStep(4)">Next → Agent Details</button></div>
+<button class="btn" style="background:#e2e8f0" onclick="showStep(1)">Back</button> <button class="btn btn-yellow" onclick="showStep(3)">Next - Photos</button></div>
+<div id="step3" style="display:none"><h3 style="margin:0 0 12px">Photos</h3><p class="sub">Photo upload with AI vision is coming soon. For now, AI writes from your details + features.</p><div style="background:#f8fafc;border:2px dashed #cbd5e1;border-radius:16px;padding:24px;text-align:center">Photos - coming soon<br><small style="color:#64748b">Up to 10 photos, AI sees them</small></div><br>
+<button class="btn" style="background:#e2e8f0" onclick="showStep(2)">Back</button> <button class="btn btn-yellow" onclick="showStep(4)">Next - Agent Details</button></div>
 <div id="step4" style="display:none"><h3 style="margin:0 0 12px">Agent Details</h3><div class="grid"><div><label>Agent Name (optional)</label><input id="agentName" placeholder="Your name"></div><div><label>Agent Phone / Email (optional)</label><input id="agentContact" placeholder="Phone or email for buyers"></div></div>
-<button class="btn" style="background:#e2e8f0" onclick="showStep(3)">← Back</button><br><br>
-<button class="btn btn-gen" onclick="generate()">✨ Generate Description - 1 credit</button></div>
+<button class="btn" style="background:#e2e8f0" onclick="showStep(3)">Back</button><br><br>
+<button class="btn btn-gen" onclick="generate()">Generate Description - 1 credit</button></div>
 <h3>Your Listing:</h3><div class="out" id="out">Your description will appear here.</div><br><button class="btn" style="background:#111827;color:#fff" onclick="copyOut()">📋 Copy</button>
 <h3>📱 Social Media - Instagram / Facebook / TikTok</h3><div class="out" id="socialOut">Social caption will appear here after you Generate.</div><br><button class="btn" style="background:#0ea5e9;color:#fff" onclick="copySocial()">📋 Copy Social Caption</button>
 <h3>🌐 Property Website - Preview</h3><div id="websiteOut" style="background:#0a1931;color:#fff;border-radius:20px;padding:24px"><h2 style="margin:0;font-family:Georgia,serif" id="webTitle">Your property website will appear here.</h2><p id="webDesc" style="color:#cbd5e1">Generate to see preview.</p><p id="webMeta" style="color:#f5b90d;font-weight:800"></p><button class="btn btn-yellow" onclick="copyWebsiteLink()">🔗 Copy Website Link</button></div>
@@ -89,7 +88,10 @@ async function generate(){ if(!token){alert('Please Register / Login first.'); s
 async function loadMy(){ if(!token) return; let r=await fetch('/api/my',{headers:{'Authorization':'Bearer '+token}}); let j=await r.json(); if(j.credits!==undefined) document.getElementById('credits').innerText=j.credits; if(j.items) document.getElementById('list').innerHTML = j.items.length? j.items.map(s=>'<div style="background:#f8fafc;padding:14px;border-radius:14px;margin:8px 0;white-space:pre-wrap;border:1px solid #e5e7eb">'+s.title+'\\n\\n'+s.description+'</div>').join('') : 'No generations yet.'; }
 function copySocial(){ navigator.clipboard.writeText(document.getElementById('socialOut').innerText); alert('Social caption copied!'); }
 function copyWebsiteLink(){ var t=document.getElementById('webTitle').innerText; navigator.clipboard.writeText(location.origin+'/?listing='+encodeURIComponent(t)); alert('Website link copied! Send it to buyers.'); }
-function printFlyer(){ var w=window.open('','_blank'); w.document.write('<html><head><title>Flyer</title><style>body{font-family:Arial;padding:40px}h1{font-size:32px}</style></head><body><h1>'+document.getElementById('webTitle').innerText+'</h1><pre style="white-space:pre-wrap;font-family:Arial;font-size:16px;line-height:1.6">'+document.getElementById('flyerOut').innerText+'</pre><p>Generated with AceListAI</p><script>window.print()</scr'+'ipt>
+function printFlyer(){ var w=window.open('','_blank'); w.document.write('<html><head><title>Flyer</title><style>body{font-family:Arial;padding:40px}h1{font-size:32px}</style></head><body><h1>'+document.getElementById('webTitle').innerText+'</h1><pre style="white-space:pre-wrap;font-family:Arial;font-size:16px;line-height:1.6">'+document.getElementById('flyerOut').innerText+'</pre><p>Generated with AceListAI</p></body></html>'); w.document.close(); setTimeout(function(){ w.print(); }, 500); }
+function copyOut(){ navigator.clipboard.writeText(document.getElementById('out').innerText); alert('Copied!'); }
+renderAuthArea(); checkServer();
+</script>
 <!-- CTA BOTTOM -->
 <div style="background:#0a1931;color:#fff;text-align:center;padding:60px 20px;margin-top:40px">
 <h2 style="font-family:Georgia,serif;font-size:34px;margin:0">Your first 3 listings are on us.</h2>
@@ -115,11 +117,7 @@ function printFlyer(){ var w=window.open('','_blank'); w.document.write('<html><
 </div>
 <script>if(localStorage.getItem('cookie_ok')==='1'){document.getElementById('cookieBar').style.display='none'}</script>
 
-
-</body></html>'); w.document.close(); }
-function copyOut(){ navigator.clipboard.writeText(document.getElementById('out').innerText); alert('Copied!'); }
-renderAuthArea(); checkServer();
-</script></body></html>`;
+</body></html>`;
 
 function json(obj, status=200){ return new Response(JSON.stringify(obj), {status, headers:{'Content-Type':'application/json'}}); }
 
