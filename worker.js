@@ -1,4 +1,5 @@
-const HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AceListAI - Create listings that sell in 10 seconds</title>
+const HTML = `<!DOCTYPE html><html lang="en"><head>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%230a1931%27/%3E%3Ctext x=%2732%27 y=%2744%27 font-family=%27Arial%27 font-size=%2736%27 font-weight=%27900%27 fill=%27%23f5b90d%27 text-anchor=%27middle%27%3EA%3C/text%3E%3C/svg%3E"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AceListAI - Create listings that sell in 10 seconds</title>
 <style>
 *{box-sizing:border-box} body{font-family:Inter,system-ui,Arial,sans-serif;margin:0;background:#0a1931;color:#fff}
 a{color:#cbd5e1;text-decoration:none} a:hover{color:#fff}
@@ -36,7 +37,7 @@ label{font-weight:700;font-size:13px;color:#374151} .grid{display:grid;grid-temp
 <button class="btn btn-yellow btn-big" onclick="document.getElementById('gen').scrollIntoView({behavior:'smooth'})">Create your listing →</button>
 <p style="color:#94a3b8;font-size:13px;margin-top:12px">No account needed to try — 3 free listings.<br>Listings active for 90 days. Renew anytime.</p></div>
 <div style="flex:1;min-width:280px;background:#fff;border-radius:20px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.12);border:1px solid #e2e8f0">
-<div style="height:190px;background:linear-gradient(135deg,#0a1931,#1e3a5f);display:flex;align-items:center;justify-content:center;color:#fff;font-size:64px">🏠</div>
+<img src="https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=1200&q=80&auto=format&fit=crop" alt="Beautiful American family home" style="width:100%;height:220px;object-fit:cover;display:block" onerror="this.style.display='none'">
 <div style="padding:18px"><b style="font-size:17px;color:#0f172a">Stunning 3-bed family home in Brooklyn</b><div style="color:#f59e0b;font-weight:900;font-size:20px;margin:6px 0">$875,000</div><div style="color:#64748b;font-size:14px">3 beds &nbsp; 2 baths &nbsp; 1400 sqft</div><div style="color:#94a3b8;font-size:12px;margin-top:8px">acelistai.com/listing/123-main-st-brooklyn</div></div>
 </div></div>
 <div class="hero"><div class="badge">✨ AceListAI • Made for USA</div><h1>Create listings <em>that sell</em><br>in 10 seconds</h1><p>AI-powered descriptions for Realtors, Airbnb hosts, Etsy sellers and Property Managers. No writing skills needed.</p><div class="hero-btns"><button class="btn btn-yellow btn-big" onclick="document.getElementById('gen').scrollIntoView({behavior:'smooth'})">Start Free - Get 3 Free Descriptions →</button><button class="btn btn-outline btn-big" onclick="document.getElementById('gen').scrollIntoView({behavior:'smooth'})">How it works</button></div><div class="guarantee">🔒 No credit card required • 30-day money-back guarantee if you used less than 10 credits</div><div class="pills"><span>Zillow ready</span><span>Airbnb ready</span><span>Etsy ready</span><span>American English • USD</span></div></div>
