@@ -57,7 +57,7 @@ const HTML=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta nam
  .card{margin:10px;padding:14px;border-radius:14px}
  .card .btn, .hero .btn{width:100%;padding:13px}
  .card .btn2{width:100%;margin-top:6px}
- .site img{height:180px}
+ .site img{height:100%;}
  .cookie{flex-direction:column;text-align:center;left:8px;right:8px;bottom:8px}
  .cookie .btn{width:auto!important;padding:9px 22px!important}
 }</style></head><body>
