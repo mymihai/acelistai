@@ -21,7 +21,7 @@ export default {
   return new Response(HTML,{headers:{"Content-Type":"text/html; charset=utf-8"}});
  }
 };
-function j(o,s=200,h={}){ return new Response(JSON.stringify(o),{status:s,headers:{"Content-Type":"application/json",...h}}); }
+function j(o,s=200,h={}){ if(s && typeof s==='object'){ h=s.headers||s; s=200; } return new Response(JSON.stringify(o),{status:s,headers:{"Content-Type":"application/json",...h}}); }
 async function sha(t){ const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join(""); }
 function makeListing(b){
  const addr=b.address||"Beautiful Home"; const price=b.price||"$0"; const beds=b.beds||3; const baths=b.baths||2; const sqft=b.sqft||1400; const type=b.type||"House"; const tone=b.tone||"Warm & Family"; const len=b.length||"Medium"; const feat=(b.features||"bright kitchen, spacious living room, quiet neighborhood").split(",").map(s=>s.trim()).filter(Boolean);
