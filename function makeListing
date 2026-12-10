@@ -158,7 +158,7 @@ export default {
      if(!r.meta || r.meta.changes!==1) return j({error:"No free listings left. Please register to continue."},402);
      const a=await DB.prepare("SELECT c FROM anon_usage WHERE ip=?").bind(ip).first(); creditsLeft=3-(a?a.c:3);
     }
-    const out=makeListing(b);
+    const out=await makeListing(b, env);
     if(user){ await DB.prepare("INSERT INTO generations(user_id,title,description,created_at) VALUES(?,?,?,datetime('now'))").bind(user.id,(b.address||"Beautiful Home")+" — "+(b.price||""),out.main).run(); }
     return j({out, creditsLeft});
    }
@@ -215,16 +215,76 @@ function cleanListingInput(b){
  return { address:cleanStr(b.address,200), price:cleanStr(b.price,40), beds:cleanNum(b.beds,3,0,50), baths:cleanNum(b.baths,2,0,50), sqft:cleanNum(b.sqft,1400,1,1000000), type, tone, length, features:cleanStr(b.features,500) };
 }
 
-function makeListing(b){
- const addr=b.address||"Beautiful Home"; const price=b.price||"$0"; const beds=b.beds??3; const baths=b.baths??2; const sqft=b.sqft??1400; const type=b.type||"House"; const tone=b.tone||"Warm & Family"; const len=b.length||"Medium"; const feat=(b.features||"bright kitchen, spacious living room, quiet neighborhood").split(",").map(s=>s.trim()).filter(Boolean);
- let base=`Stunning ${beds}-bed ${type.toLowerCase()} in ${addr} — ${price}. ${sqft} sqft, ${beds} beds, ${baths} baths. ${feat.join(", ")}. Perfect for families who want space, light and comfort. Move-in ready, close to schools, parks and shops. Book a tour today!`;
- if(len==="Short") base=`Stunning ${beds}-bed in ${addr} — ${price}. ${sqft} sqft, ${beds} beds, ${baths} baths. ${feat.slice(0,2).join(", ")}. Move-in ready. Book a tour!`;
- if(len==="Long") base+=` Enjoy mornings in the bright kitchen, evenings in the spacious living room, and weekends in the quiet neighborhood. Storage, parking and great schools nearby. This is the home you have been waiting for — schedule your visit now before it is gone!`;
- const v1=`✨ FAMILY DREAM: ${base}`; const v2=`🏡 LUXURY LIVING: Discover this elegant ${beds}-bed home in ${addr}. ${price} for ${sqft} sqft of style, comfort and light. ${feat.join(", ")}. A rare opportunity — schedule your private tour.`; const v3=`💰 SMART BUY: ${beds} beds, ${baths} baths, ${sqft} sqft in ${addr} for only ${price}. ${feat.join(", ")}. Great location, great price, move-in ready. Do not wait!`;
- const emails=[`Just listed: ${beds}-bed in ${addr} — ${price}`, `New: ${addr} — ${beds} beds, ${sqft} sqft, must see!`, `Open House: ${addr} this weekend — ${price}`];
- const social=`🏡 JUST LISTED in ${addr}! ${beds} beds • ${baths} baths • ${sqft} sqft • ${price}\n${feat.join(" • ")}\nDM for a tour! #JustListed #RealEstate #${addr.split(",")[0].replace(/[^A-Za-z0-9]/g,"")}`;
- return {main:base, v1, v2, v3, emails, social, addr, price, beds, baths, sqft, type};
+async function makeListing(b, env) {
+  const addr = b.address || "Beautiful Home";
+  const price = b.price || "$0";
+  const beds = b.beds || 3;
+  const baths = b.baths || 2;
+  const sqft = b.sqft || 1400;
+  const type = b.type || "House";
+  const tone = b.tone || "Warm & Family";
+  const len = b.length || "Medium";
+  const features = b.features || "bright kitchen, spacious living room, quiet neighborhood";
+
+  // 1. Generare reală prin Cloudflare Workers AI
+  if (env && env.AI) {
+    try {
+      const prompt = `You are a top US real estate and Airbnb copywriter. Write high-converting listing copy in American English for:
+- Property: ${beds}-bed, ${baths}-bath ${type} (${sqft} sq ft) at ${addr}
+- Price: ${price}
+- Key features: ${features}
+- Tone: ${tone} | Length: ${len}
+
+Respond ONLY with valid JSON in this exact format (no markdown, no extra text):
+{
+  "main": "main listing description matching the requested tone and length",
+  "v1": "Family-focused variation starting with an emoji",
+  "v2": "Luxury-focused variation starting with an emoji",
+  "v3": "Value/Investment-focused variation starting with an emoji",
+  "emails": ["email subject 1", "email subject 2", "email subject 3"],
+  "social": "short engaging Instagram/Facebook caption with emojis and 3 hashtags"
+}`;
+
+      const response = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+        messages: [
+          { role: "system", content: "You output strictly valid JSON only." },
+          { role: "user", content: prompt }
+        ],
+        max_tokens: 900
+      });
+
+      const raw = (response.response || "").trim();
+      const jsonMatch = raw.match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        const aiOut = JSON.parse(jsonMatch[0]);
+        if (aiOut.main && aiOut.v1 && aiOut.v2 && aiOut.v3 && Array.isArray(aiOut.emails) && aiOut.social) {
+          return { ...aiOut, addr, price, beds, baths, sqft, type };
+        }
+      }
+    } catch (e) {
+      // Dacă AI-ul dă eroare sau se atinge limita gratuită zilnică, trece automat la șablonul de rezervă
+    }
+  }
+
+  // 2. Șablon de rezervă (Fallback garantat)
+  const feat = features.split(",").map(s => s.trim()).filter(Boolean);
+  let base = `Stunning ${beds}-bed ${type.toLowerCase()} in ${addr} — ${price}. ${sqft} sq ft, ${beds} beds, ${baths} baths. ${feat.join(", ")}. Perfect for buyers seeking space, natural light, and comfort. Move-in ready, close to schools, parks, and shops. Schedule a tour today!`;
+  if (len === "Short") base = `Stunning ${beds}-bed in ${addr} — ${price}. ${sqft} sq ft, ${beds} beds, ${baths} baths. ${feat.slice(0, 2).join(", ")}. Move-in ready — book a tour!`;
+  if (len === "Long") base += ` Enjoy mornings in the bright kitchen, evenings in the spacious living room, and weekends in a quiet, welcoming neighborhood. Ample storage, parking, and top-rated schools nearby. Schedule your private showing before it's gone!`;
+
+  const v1 = `✨ FAMILY DREAM: ${base}`;
+  const v2 = `🏡 LUXURY LIVING: Discover this elegant ${beds}-bed home in ${addr}. ${price} for ${sqft} sq ft of timeless style, comfort, and light. ${feat.join(", ")}. A rare opportunity — schedule your private tour.`;
+  const v3 = `💰 SMART BUY: ${beds} beds, ${baths} baths, ${sqft} sq ft in ${addr} for ${price}. ${feat.join(", ")}. Prime location, strong value, and move-in ready.`;
+  const emails = [
+    `Just listed: ${beds}-bed in ${addr} — ${price}`,
+    `New on market: ${addr} — ${beds} beds, ${sqft} sq ft`,
+    `Open House this weekend: ${addr} — ${price}`
+  ];
+  const social = `🏡 JUST LISTED in ${addr}! ${beds} beds • ${baths} baths • ${sqft} sq ft • ${price}\n${feat.join(" • ")}\nDM to schedule a tour! #JustListed #RealEstate #${addr.split(",")[0].replace(/[^A-Za-z0-9]/g, "")}`;
+
+  return { main: base, v1, v2, v3, emails, social, addr, price, beds, baths, sqft, type };
 }
+
 const HTML=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ace Listo - Create listings that sell in 10 seconds</title><meta name="description" content="Create real estate listings that sell in 10 seconds. AI listing generator for Zillow, Airbnb, Etsy. Property website, flyer PDF, social media text. Start free with 3 listings."><meta property="og:title" content="Ace Listo - Create listings that sell in 10 seconds"><meta name="robots" content="index, follow"><link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230A1A3A'/><rect x='24' y='14' width='52' height='72' rx='8' fill='%23FFFFFF'/><text x='33' y='32' font-size='16' fill='%230A1A3A' font-family='Arial' font-weight='900'>A</text><polygon points='38,37 43,43 38,49 33,43' fill='%23FFC107'/><path d='M36 58L50 45L64 58' stroke='%230A1A3A' stroke-width='5' stroke-linecap='round' stroke-linejoin='round' fill='none'/><path d='M50 56L52.5 62.5L59 65L52.5 67.5L50 74L47.5 67.5L41 65L47.5 62.5L50 56Z' fill='%23FFC107'/></svg>"><style>*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#FFFBF0;color:#0A1A3A}header{background:#0A1A3A;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:10;transition:transform .3s ease}header.header-hidden{transform:translateY(-100%)}header a{color:#fff;text-decoration:none}.logo{font-size:24px;font-weight:900;cursor:pointer}.logo b{color:#FFC107}nav a{margin:0 10px;font-weight:700}.btn{background:#FFC107;color:#0A1A3A;border:0;padding:10px 18px;border-radius:999px;font-weight:900;cursor:pointer}.btn2{background:#fff;color:#0A1A3A;border:2px solid #0A1A3A;padding:8px 14px;border-radius:999px;font-weight:800;cursor:pointer}.hero{max-width:1100px;margin:18px auto;background:#fff;border-radius:20px;overflow:hidden;display:grid;grid-template-columns:1.1fr 1fr}.hero img{width:100%;height:100%;object-fit:cover;min-height:300px}.hero-txt{padding:32px}.hero-txt h1{font-size:44px;line-height:1.1;margin:8px 0}.card{max-width:1100px;margin:22px auto;background:#fff;border-radius:20px;padding:28px;box-shadow:0 4px 20px rgba(10,26,58,.06)}.steps{display:flex;gap:8px;flex-wrap:wrap}.step{padding:10px 14px;border-radius:999px;border:2px solid #E5E7EB;font-weight:800;cursor:pointer;background:#fff}.step.on{background:#0A1A3A;color:#fff;border-color:#0A1A3A}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}input,select,textarea{width:100%;padding:12px;border:2px solid #E5E7EB;border-radius:12px;font-size:15px}label{font-weight:800;font-size:13px}.plusminus{display:flex;gap:8px;align-items:center}.plusminus button{width:42px;height:42px;border-radius:50%;border:2px solid #0A1A3A;background:#fff;font-size:20px;font-weight:900;cursor:pointer}.plusminus b{font-size:20px;min-width:30px;text-align:center}.box{border:2px solid #FFE08A;background:#FFFBEB;border-radius:16px;padding:16px;margin-top:14px}.tplbtn{padding:8px 14px;border-radius:999px;border:2px solid #0A1A3A;background:#fff;font-weight:800;cursor:pointer}.tplbtn.on{background:#FFC107}.site{border-radius:16px;overflow:hidden;border:2px solid #E5E7EB}.site img{width:100%;height:280px;object-fit:cover;display:block}.price{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.plan{border:2px solid #E5E7EB;border-radius:16px;padding:18px;text-align:center}.plan.pop{border-color:#FFC107;background:#FFFBEB}.badge{background:#FFC107;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:900}.cookie{position:fixed;left:12px;right:12px;bottom:12px;background:#0A1A3A;color:#fff;padding:14px;border-radius:14px;display:flex;justify-content:space-between;gap:12px;z-index:20}.thumbs{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}.thumbs img{width:100px;height:80px;object-fit:cover;border-radius:10px;border:2px solid #FFC107}.note{background:#FFF3CD;border:1px solid #FFC107;padding:10px;border-radius:10px;font-size:13px}@media(max-width:800px){.hero,.grid,.price{grid-template-columns:1fr}nav{display:none}}
 @media(max-width:600px){
  header{flex-wrap:nowrap!important;gap:6px;padding:8px 10px;align-items:center}
