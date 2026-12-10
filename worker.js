@@ -1,192 +1,98 @@
-// AceListo V16 FIXED - matches REAL D1 schema:
+// AceListAI V16 FIXED - matches REAL D1 schema:
 // users(id INTEGER, email TEXT, password TEXT, credits INT, plan TEXT, created_at TEXT)
 // sessions(token TEXT, user_id INTEGER, created_at TEXT)
 // generations(id INTEGER, user_id INTEGER, title TEXT, description TEXT, created_at TEXT)
 const PLANS = { free:{texts:3,images:0}, starter:{texts:10,images:3}, pro:{texts:50,images:10}, business:{texts:200,images:50} };
-
 export default {
-  async fetch(req, env) {
-    const url = new URL(req.url);
-    const DB = env.DB;
-    const getCookie = () => {
-      const c = req.headers.get("cookie") || "";
-      const m = c.match(/session=([^;]+)/);
-      return m ? decodeURIComponent(m[1]) : null;
-    };
-    const getUser = async () => {
-      const tok = getCookie();
-      if (!tok || !DB) return null;
-      const s = await DB.prepare("SELECT u.id,u.email,u.plan,u.credits FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?").bind(tok).first();
-      return s || null;
-    };
-
-    try {
-      if (url.pathname === "/api/me") {
-        const u = await getUser();
-        if (!u) return j({ user: null });
-        return j({ user: u });
-      }
-
-      if (url.pathname === "/api/register" && req.method === "POST") {
-        const b = await req.json();
-        if (!b.email || !b.password) return j({ error: "Please enter both email and password." }, 400);
-        try {
-          const ip = req.headers.get("CF-Connecting-IP") || (req.headers.get("X-Forwarded-For") || "").split(",")[0].trim() || "unknown";
-          await DB.prepare("CREATE TABLE IF NOT EXISTS signup_ips(ip TEXT, email TEXT, created_at TEXT, PRIMARY KEY(ip, email))").run();
-          const already = await DB.prepare("SELECT * FROM signup_ips WHERE ip=? AND email=?").bind(ip, b.email).first();
-          if (!already) {
-            const cnt = await DB.prepare("SELECT COUNT(*) as c FROM signup_ips WHERE ip=?").bind(ip).first();
-            if (cnt && cnt.c >= 1) {
-              return j({ error: "An account has already been created from this IP address. Please log in to your existing account." }, 403);
-            }
-            await DB.prepare("INSERT INTO signup_ips(ip,email,created_at) VALUES(?,?,datetime('now'))").bind(ip, b.email).run();
-          }
-        } catch (e) {}
-
-        const hash = await sha(b.password);
-        const ex = await DB.prepare("SELECT id FROM users WHERE email=?").bind(b.email).first();
-        if (ex) return j({ error: "This email is already registered." }, 400);
-
-        const ins = await DB.prepare("INSERT INTO users(email,password,plan,credits) VALUES(?,?,?,?)").bind(b.email, hash, "free", 3).run();
-        const uid = ins.meta.last_row_id;
-        const tok = crypto.randomUUID();
-        await DB.prepare("INSERT INTO sessions(token,user_id) VALUES(?,?)").bind(tok, uid).run();
-        return j({ ok: true }, { headers: { "Set-Cookie": `session=${tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000` } });
-      }
-
-      if (url.pathname === "/api/login" && req.method === "POST") {
-        const b = await req.json();
-        const hash = await sha(b.password);
-        let u = await DB.prepare("SELECT * FROM users WHERE email=? AND password=?").bind(b.email, hash).first();
-        if (!u) {
-          const byEmail = await DB.prepare("SELECT * FROM users WHERE email=?").bind(b.email).first();
-          if (byEmail && byEmail.password === b.password) {
-            await DB.prepare("UPDATE users SET password=? WHERE id=?").bind(hash, byEmail.id).run();
-            u = byEmail;
-          }
-        }
-        if (!u) return j({ error: "Invalid email or password." }, 400);
-        const tok = crypto.randomUUID();
-        await DB.prepare("INSERT INTO sessions(token,user_id) VALUES(?,?)").bind(tok, u.id).run();
-        return j({ ok: true }, { headers: { "Set-Cookie": `session=${tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000` } });
-      }
-
-      if (url.pathname === "/api/logout" && req.method === "POST") {
-        const tok = getCookie();
-        if (tok && DB) await DB.prepare("DELETE FROM sessions WHERE token=?").bind(tok).run();
-        return new Response(JSON.stringify({ ok: true }), {
-          status: 200,
-          headers: { "Content-Type": "application/json", "Set-Cookie": "session=; Path=/; Max-Age=0" }
-        });
-      }
-
-      if (url.pathname === "/api/reset" && req.method === "POST") {
-        const b = await req.json();
-        const hash = await sha(b.password);
-        const u = await DB.prepare("SELECT * FROM users WHERE email=?").bind(b.email).first();
-        if (!u) return j({ error: "Email not found." }, 400);
-        await DB.prepare("UPDATE users SET password=? WHERE email=?").bind(hash, b.email).run();
-        return j({ ok: true });
-      }
-
-      if (url.pathname === "/api/generate" && req.method === "POST") {
-        const b = await req.json();
-        let user = await getUser();
-        let credits = 3;
-        if (user) credits = user.credits;
-        if (credits <= 0) return j({ error: "No credits left. Please upgrade your plan." }, 402);
-
-        if (user) {
-          try {
-            const cnt = await DB.prepare("SELECT COUNT(*) as c FROM generations WHERE user_id=? AND created_at >= date('now')").bind(user.id).first();
-            if (cnt && cnt.c >= 10) return j({ error: "Daily limit of 10 generations reached. Please come back tomorrow." }, 429);
-          } catch (e) {}
-        }
-
-        const out = makeListing(b);
-        if (user) {
-          await DB.prepare("UPDATE users SET credits=credits-1 WHERE id=?").bind(user.id).run();
-          await DB.prepare("INSERT INTO generations(user_id,title,description,created_at) VALUES(?,?,?,datetime('now'))")
-            .bind(user.id, (b.address || "Beautiful Home") + " — " + (b.price || ""), out.main)
-            .run();
-        }
-        return j({ out, creditsLeft: user ? credits - 1 : 2 });
-      }
-
-      if (url.pathname === "/api/my") {
-        const user = await getUser();
-        if (!user) return j({ items: [] });
-        const r = await DB.prepare("SELECT * FROM generations WHERE user_id=? ORDER BY created_at DESC LIMIT 20").bind(user.id).all();
-        return j({ items: r.results });
-      }
-    } catch (e) {
-      return j({ error: "Server error: " + e.message }, 500);
+ async fetch(req, env){
+  const url = new URL(req.url);
+  const DB = env.DB;
+  const getCookie = () => { const c=req.headers.get("cookie")||""; const m=c.match(/session=([^;]+)/); return m?decodeURIComponent(m[1]):null; };
+  const getUser = async () => { const tok=getCookie(); if(!tok) return null; const s=await DB.prepare("SELECT u.id,u.email,u.plan,u.credits FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?").bind(tok).first(); return s||null; };
+  try{
+  if(url.pathname==="/api/me"){ const u=await getUser(); if(!u) return j({user:null}); return j({user:u}); }
+  if(url.pathname==="/api/register" && req.method==="POST"){ const b=await req.json(); if(!b.email||!b.password) return j({error:"Email + parola"},400);
+  try{
+    const ip = req.headers.get("CF-Connecting-IP") || (req.headers.get("X-Forwarded-For")||"").split(",")[0].trim() || "unknown";
+    await DB.prepare("CREATE TABLE IF NOT EXISTS signup_ips(ip TEXT, email TEXT, created_at TEXT, PRIMARY KEY(ip, email))").run();
+    const already = await DB.prepare("SELECT * FROM signup_ips WHERE ip=? AND email=?").bind(ip, b.email).first();
+    if(!already){
+      const cnt = await DB.prepare("SELECT COUNT(*) as c FROM signup_ips WHERE ip=?").bind(ip).first();
+      if(cnt && cnt.c >= 1){ return j({error:"De pe acest IP / WiFi s-a mai facut deja un cont. Foloseste contul existent."},403); }
+      await DB.prepare("INSERT INTO signup_ips(ip,email,created_at) VALUES(?,?,datetime('now'))").bind(ip,b.email).run();
     }
-
-    if (url.pathname === "/sitemap.xml") {
-      const sm = `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://sitemaps.org"><url><loc>${url.origin}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url></urlset>`;
-      return new Response(sm, { headers: { "Content-Type": "application/xml" } });
-    }
-
-    if (url.pathname === "/robots.txt") {
-      return new Response("User-agent: *\nAllow: /\nSitemap: " + url.origin + "/sitemap.xml", {
-        headers: { "Content-Type": "text/plain" }
-      });
-    }
-
-    return new Response(HTML, { headers: { "Content-Type": "text/html; charset=utf-8" } });
-  }
+  }catch(e){} const hash=await sha(b.password); const ex=await DB.prepare("SELECT id FROM users WHERE email=?").bind(b.email).first(); if(ex) return j({error:"Email deja folosit"},400); const ins=await DB.prepare("INSERT INTO users(email,password,plan,credits) VALUES(?,?,?,?)").bind(b.email,hash,"free",3).run(); const uid=ins.meta.last_row_id; const tok=crypto.randomUUID(); await DB.prepare("INSERT INTO sessions(token,user_id) VALUES(?,?)").bind(tok,uid).run(); return j({ok:true},{headers:{"Set-Cookie":`session=${tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`}}); }
+  if(url.pathname==="/api/login" && req.method==="POST"){ const b=await req.json(); const hash=await sha(b.password); let u=await DB.prepare("SELECT * FROM users WHERE email=? AND password=?").bind(b.email,hash).first(); if(!u){ const byEmail=await DB.prepare("SELECT * FROM users WHERE email=?").bind(b.email).first(); if(byEmail && byEmail.password===b.password){ await DB.prepare("UPDATE users SET password=? WHERE id=?").bind(hash,byEmail.id).run(); u=byEmail; } } if(!u) return j({error:"Email sau parola gresita"},400); const tok=crypto.randomUUID(); await DB.prepare("INSERT INTO sessions(token,user_id) VALUES(?,?)").bind(tok,u.id).run(); return j({ok:true},{headers:{"Set-Cookie":`session=${tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`}}); }
+  if(url.pathname==="/api/logout" && req.method==="POST"){ const tok=getCookie(); if(tok) await DB.prepare("DELETE FROM sessions WHERE token=?").bind(tok).run(); return new Response(JSON.stringify({ok:true}),{status:200,headers:{"Content-Type":"application/json","Set-Cookie":"session=; Path=/; Max-Age=0"}}); }
+  if(url.pathname==="/api/reset" && req.method==="POST"){ const b=await req.json(); const hash=await sha(b.password); const u=await DB.prepare("SELECT * FROM users WHERE email=?").bind(b.email).first(); if(!u) return j({error:"Email not found"},400); await DB.prepare("UPDATE users SET password=? WHERE email=?").bind(hash,b.email).run(); return j({ok:true}); }
+  if(url.pathname==="/api/generate" && req.method==="POST"){ const b=await req.json(); let user=await getUser(); let credits=3; if(user) credits=user.credits; if(credits<=0) return j({error:"No credits left"},402); if(user){ try{ const cnt=await DB.prepare("SELECT COUNT(*) as c FROM generations WHERE user_id=? AND created_at >= date('now')").bind(user.id).first(); if(cnt && cnt.c>=10) return j({error:"Ai facut deja 10 azi. Revino maine."},429); }catch(e){} } const out=makeListing(b); if(user){ await DB.prepare("UPDATE users SET credits=credits-1 WHERE id=?").bind(user.id).run(); await DB.prepare("INSERT INTO generations(user_id,title,description,created_at) VALUES(?,?,?,datetime('now'))").bind(user.id,(b.address||"Beautiful Home")+" — "+(b.price||""),out.main).run(); } return j({out, creditsLeft: user? credits-1 : 2}); }
+  if(url.pathname==="/api/my"){ const user=await getUser(); if(!user) return j({items:[]}); const r=await DB.prepare("SELECT * FROM generations WHERE user_id=? ORDER BY created_at DESC LIMIT 20").bind(user.id).all(); return j({items:r.results}); }
+  }catch(e){ return j({error:"Server error: "+e.message},500); }
+  if(url.pathname==="/sitemap.xml"){ const sm=`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${url.origin}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url></urlset>`; return new Response(sm,{headers:{"Content-Type":"application/xml"}}); }
+  if(url.pathname==="/robots.txt"){ return new Response("User-agent: *\nAllow: /\nSitemap: "+url.origin+"/sitemap.xml",{headers:{"Content-Type":"text/plain"}}); }
+  return new Response(HTML,{headers:{"Content-Type":"text/html; charset=utf-8"}});
+ }
 };
-
-function j(o, s = 200, h = {}) {
-  if (s && typeof s === "object") { h = s.headers || s; s = 200; }
-  if (h && h.headers) h = h.headers;
-  if (!s || s < 200 || s > 599) s = 200;
-  return new Response(JSON.stringify(o), { status: s, headers: { "Content-Type": "application/json", ...h } });
+function j(o,s=200,h={}){ if(s && typeof s==='object'){ h=s.headers||s; s=200; } if(h && h.headers) h=h.headers; if(!s || s<200 || s>599) s=200; return new Response(JSON.stringify(o),{status:s,headers:{"Content-Type":"application/json",...h}}); }
+async function sha(t){ const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join(""); }
+function makeListing(b){
+ const addr=b.address||"Beautiful Home"; const price=b.price||"$0"; const beds=b.beds||3; const baths=b.baths||2; const sqft=b.sqft||1400; const type=b.type||"House"; const tone=b.tone||"Warm & Family"; const len=b.length||"Medium"; const feat=(b.features||"bright kitchen, spacious living room, quiet neighborhood").split(",").map(s=>s.trim()).filter(Boolean);
+ let base=`Stunning ${beds}-bed ${type.toLowerCase()} in ${addr} — ${price}. ${sqft} sqft, ${beds} beds, ${baths} baths. ${feat.join(", ")}. Perfect for families who want space, light and comfort. Move-in ready, close to schools, parks and shops. Book a tour today!`;
+ if(len==="Short") base=`Stunning ${beds}-bed in ${addr} — ${price}. ${sqft} sqft, ${beds} beds, ${baths} baths. ${feat.slice(0,2).join(", ")}. Move-in ready. Book a tour!`;
+ if(len==="Long") base+=` Enjoy mornings in the bright kitchen, evenings in the spacious living room, and weekends in the quiet neighborhood. Storage, parking and great schools nearby. This is the home you have been waiting for — schedule your visit now before it is gone!`;
+ const v1=`✨ FAMILY DREAM: ${base}`; const v2=`🏡 LUXURY LIVING: Discover this elegant ${beds}-bed home in ${addr}. ${price} for ${sqft} sqft of style, comfort and light. ${feat.join(", ")}. A rare opportunity — schedule your private tour.`; const v3=`💰 SMART BUY: ${beds} beds, ${baths} baths, ${sqft} sqft in ${addr} for only ${price}. ${feat.join(", ")}. Great location, great price, move-in ready. Do not wait!`;
+ const emails=[`Just listed: ${beds}-bed in ${addr} — ${price}`, `New: ${addr} — ${beds} beds, ${sqft} sqft, must see!`, `Open House: ${addr} this weekend — ${price}`];
+ const social=`🏡 JUST LISTED in ${addr}! ${beds} beds • ${baths} baths • ${sqft} sqft • ${price}\n${feat.join(" • ")}\nDM for a tour! #JustListed #RealEstate #${addr.split(",")[0].replace(/[^A-Za-z0-9]/g,"")}`;
+ return {main:base, v1, v2, v3, emails, social, addr, price, beds, baths, sqft, type};
 }
-
-async function sha(t) {
-  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t));
-  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
-}
-
-function makeListing(b) {
-  const addr = b.address || "Beautiful Home";
-  const price = b.price || "$0";
-  const beds = b.beds || 3;
-  const baths = b.baths || 2;
-  const sqft = b.sqft || 1400;
-  const type = b.type || "House";
-  const len = b.length || "Medium";
-  const feat = (b.features || "bright kitchen, spacious living room, quiet neighborhood").split(",").map(s => s.trim()).filter(Boolean);
-
-  let base = `Stunning ${beds}-bed ${type.toLowerCase()} in ${addr} — ${price}. ${sqft} sqft, ${beds} beds, ${baths} baths. ${feat.join(", ")}. Perfect for families who want space, light, and comfort. Move-in ready, close to schools, parks, and shops. Book a tour today!`;
-  if (len === "Short") {
-    base = `Stunning ${beds}-bed in ${addr} — ${price}. ${sqft} sqft, ${beds} beds, ${baths} baths. ${feat.slice(0, 2).join(", ")}. Move-in ready. Book a tour!`;
-  }
-  if (len === "Long") {
-    base += ` Enjoy mornings in the bright kitchen, evenings in the spacious living room, and weekends in the quiet neighborhood. Ample storage, parking, and top-rated schools nearby. This is the home you have been waiting for — schedule your visit today before it is gone!`;
-  }
-
-  const v1 = `✨ FAMILY DREAM: ${base}`;
-  const v2 = `🏡 LUXURY LIVING: Discover this elegant ${beds}-bed home in ${addr}. ${price} for ${sqft} sqft of style, comfort, and natural light. ${feat.join(", ")}. A rare opportunity — schedule your private tour.`;
-  const v3 = `💰 SMART BUY: ${beds} beds, ${baths} baths, ${sqft} sqft in ${addr} for only ${price}. ${feat.join(", ")}. Prime location, great value, move-in ready. Do not wait!`;
-
-  const emails = [
-    `Just listed: ${beds}-bed in ${addr} — ${price}`,
-    `New on market: ${addr} — ${beds} beds, ${sqft} sqft, must see!`,
-    `Open House: ${addr} this weekend — ${price}`
-  ];
-
-  const social = `🏡 JUST LISTED in ${addr}! ${beds} beds • ${baths} baths • ${sqft} sqft • ${price}\n${feat.join(" • ")}\nDM for a private tour! #JustListed #RealEstate #${addr.split(",")[0].replace(/[^A-Za-z0-9]/g, "")}`;
-
-  return { main: base, v1, v2, v3, emails, social, addr, price, beds, baths, sqft, type };
-}
-
-const HTML = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AceListo - Create listings that sell in 10 seconds</title>
-<meta name="description" content="Create real estate listings that sell in 10 seconds. AI listing studio for Zillow, Airbnb, and Etsy. Property website, PDF flyer, QR code, and social media copy. Start free with 3 listings.">
+const HTML=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AceListAI - Create listings that sell in 10 seconds</title><meta name="description" content="Create real estate listings that sell in 10 seconds. AI listing generator for Zillow, Airbnb, Etsy. Property website, flyer PDF, social media text. Start free with 3 listings."><meta property="og:title" content="AceListAI - Create listings that sell in 10 seconds"><meta name="robots" content="index, follow"><link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230A1A3A'/><text x='50' y='68' font-size='60' text-anchor='middle' fill='%23FFC107' font-family='Arial' font-weight='900'>A</text></svg>"><style>*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#FFFBF0;color:#0A1A3A}header{background:#0A1A3A;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:10;transition:transform .3s ease}header.header-hidden{transform:translateY(-100%)}header a{color:#fff;text-decoration:none}.logo{font-size:24px;font-weight:900;cursor:pointer}.logo b{color:#FFC107}nav a{margin:0 10px;font-weight:700}.btn{background:#FFC107;color:#0A1A3A;border:0;padding:10px 18px;border-radius:999px;font-weight:900;cursor:pointer}.btn2{background:#fff;color:#0A1A3A;border:2px solid #0A1A3A;padding:8px 14px;border-radius:999px;font-weight:800;cursor:pointer}.hero{max-width:1100px;margin:18px auto;background:#fff;border-radius:20px;overflow:hidden;display:grid;grid-template-columns:1.1fr 1fr}.hero img{width:100%;height:100%;object-fit:cover;min-height:300px}.hero-txt{padding:32px}.hero-txt h1{font-size:44px;line-height:1.1;margin:8px 0}.card{max-width:1100px;margin:22px auto;background:#fff;border-radius:20px;padding:28px;box-shadow:0 4px 20px rgba(10,26,58,.06)}.steps{display:flex;gap:8px;flex-wrap:wrap}.step{padding:10px 14px;border-radius:999px;border:2px solid #E5E7EB;font-weight:800;cursor:pointer;background:#fff}.step.on{background:#0A1A3A;color:#fff;border-color:#0A1A3A}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}input,select,textarea{width:100%;padding:12px;border:2px solid #E5E7EB;border-radius:12px;font-size:15px}label{font-weight:800;font-size:13px}.plusminus{display:flex;gap:8px;align-items:center}.plusminus button{width:42px;height:42px;border-radius:50%;border:2px solid #0A1A3A;background:#fff;font-size:20px;font-weight:900;cursor:pointer}.plusminus b{font-size:20px;min-width:30px;text-align:center}.box{border:2px solid #FFE08A;background:#FFFBEB;border-radius:16px;padding:16px;margin-top:14px}.tplbtn{padding:8px 14px;border-radius:999px;border:2px solid #0A1A3A;background:#fff;font-weight:800;cursor:pointer}.tplbtn.on{background:#FFC107}.site{border-radius:16px;overflow:hidden;border:2px solid #E5E7EB}.site img{width:100%;height:280px;object-fit:cover;display:block}.price{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.plan{border:2px solid #E5E7EB;border-radius:16px;padding:18px;text-align:center}.plan.pop{border-color:#FFC107;background:#FFFBEB}.badge{background:#FFC107;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:900}.cookie{position:fixed;left:12px;right:12px;bottom:12px;background:#0A1A3A;color:#fff;padding:14px;border-radius:14px;display:flex;justify-content:space-between;gap:12px;z-index:20}.thumbs{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}.thumbs img{width:100px;height:80px;object-fit:cover;border-radius:10px;border:2px solid #FFC107}.note{background:#FFF3CD;border:1px solid #FFC107;padding:10px;border-radius:10px;font-size:13px}@media(max-width:800px){.hero,.grid,.price{grid-template-columns:1fr}nav{display:none}}
+@media(max-width:600px){
+ header{flex-wrap:nowrap!important;gap:6px;padding:8px 10px;align-items:center}
+ header .logo{font-size:17px;white-space:nowrap;flex-shrink:0}
+ #topUser{display:none!important}
+ header .btn, header #topLoginBtn{width:auto!important;padding:6px 12px!important;font-size:12px!important;flex-shrink:0;margin:0;border-radius:999px}
+ .hero{margin:10px;border-radius:14px}
+ .hero-txt{padding:16px}
+ .hero-txt h1{font-size:26px!important;line-height:1.2}
+ .card{margin:10px;padding:14px;border-radius:14px}
+ .card .btn, .hero .btn{width:100%;padding:13px}
+ .card .btn2{width:100%;margin-top:6px}
+ .site img{height:180px}
+ .cookie{flex-direction:column;text-align:center;left:8px;right:8px;bottom:8px}
+ .cookie .btn{width:auto!important;padding:9px 22px!important}
+}</style></head><body>
+<header id="mainHeader"><div class="logo" onclick="window.scrollTo({top:0,behavior:'smooth'})">A<span style="color:#FFC107">ce</span>List<b>AI</b></div><nav><a href="#create">Create</a><a href="#pricing">Pricing</a><a href="#my">My Listings</a></nav><div><span id="topUser" style="font-size:13px">Not logged in</span> <button class="btn" id="topLoginBtn" onclick="topLoginClick()">Login / Register</button></div></header>
+<div class="hero"><div class="hero-txt"><span class="badge">AI-POWERED LISTING GENERATOR</span><h1>Your listing.<br>Live in 2 minutes.</h1><p>Enter your property details. AI writes the copy, builds the website, generates the QR code, and creates a print-ready PDF flyer. One flat fee, no subscription.</p><p><b>Start free — 3 listings.</b> Active 90 days. No card.</p><div style='background:#FFFBEB;border:1px solid #FFE08A;border-radius:12px;padding:12px;font-size:13px'><b>Exemplu:</b><br><span style='color:#888'>Înainte: “Nice house, 3 beds.”</span><br><b>După AI:</b> “Stunning 3-bed family home in Brooklyn — bright kitchen, quiet street, close to schools. Book a tour!”</div><button class="btn" onclick="document.getElementById('create').scrollIntoView()">Create My Listing →</button><p style="font-size:13px">✅ Zillow • Airbnb • Etsy ready &nbsp;•&nbsp; 🇺🇸 American English</p></div><img src="https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=1200&q=80" alt="Beautiful American family home"></div>
+<div class="card" id="auth"><h2>👤 Login / Register</h2><p id="authMsg" style="font-size:13px;color:#666">Login to see your saved listings.</p><div class="grid"><div><label>Email</label><input id="email" placeholder="you@email.com"></div><div><label>Password</label><div style="display:flex;gap:6px"><input id="pass" type="password" placeholder="password" style="flex:1"><button type="button" onclick="togglePass()" style="padding:12px 14px;border-radius:12px;border:2px solid #0A1A3A;background:#fff;cursor:pointer;font-size:18px">👁</button></div><p style="font-size:12px;margin:6px 0 0"><a href="#" onclick="resetPass();return false;">Am uitat parola - Reseteaza parola</a></p></div></div><br><button class="btn" id="loginBtn" onclick="doAuth('login')">Login</button> <button class="btn2" onclick="doAuth('register')">Register — Get 3 Free</button> <button class="btn2" onclick="logout()">Logout</button></div>
+<div class="card" id="create"><h2>📝 Create your listing</h2><p>Fill in, Generate, Copy. Done. <span id="credits">Credits left: -</span></p>
+<div class="steps"><button class="step on" id="s1" onclick="showStep(1)">1 Property Details</button><button class="step" id="s2" onclick="showStep(2)">2 Listing Details</button><button class="step" id="s3" onclick="showStep(3)">3 Photos (Max 3)</button><button class="step" id="s4" onclick="showStep(4)">4 Agent Details</button></div>
+<div id="step1"><br><div class="grid"><div><label>Address / Location (City, State)</label><input id="address" placeholder="123 Main St, Brooklyn, NY"></div><div><label>Price</label><input id="price" placeholder="$875,000"></div><div><label>Bedrooms</label><div class="plusminus"><button onclick="chg('beds',-1)">-</button><b id="bedsV">3</b><button onclick="chg('beds',1)">+</button></div></div><div><label>Bathrooms</label><div class="plusminus"><button onclick="chg('baths',-1)">-</button><b id="bathsV">2</b><button onclick="chg('baths',1)">+</button></div></div><div><label>Size sqft</label><input id="sqft" value="1400"></div><div><label>Type</label><select id="type"><option>House</option><option>Apartment</option><option>Condo</option><option>Airbnb</option><option>Etsy / Product</option></select></div></div><br><button class="btn" onclick="showStep(2)">Next - Listing Details →</button></div>
+<div id="step2" style="display:none"><br><div class="grid"><div><label>Tone</label><select id="tone"><option>Warm & Family</option><option>Luxury</option><option>Modern</option><option>Cozy</option></select></div><div><label>Length</label><select id="length"><option>Short</option><option selected>Medium</option><option>Long</option></select></div><div style="grid-column:1/-1"><label>Features (comma separated)</label><input id="features" value="bright kitchen, spacious living room, quiet neighborhood, close to schools"></div></div><br><button class="btn" onclick="showStep(3)">Next - Photos →</button></div>
+<div id="step3" style="display:none"><br><div class="note"><b>📸 Host upload — MAX 3 poze, MAX 1 MB per poza.</b><br>Pozele NU se salveaza in baza de date. Sunt doar pentru previzualizare in Website + Flyer. Daca nu pui poze, ramane poza demo.<br><b>Host = agentul / proprietarul</b> — el incarca pozele reale ale casei.</div><br><label>Alege poze (max 3)</label><input type="file" id="photos" accept="image/*" multiple onchange="loadPhotos(this)"><div class="thumbs" id="thumbs"></div><p id="photoMsg" style="font-size:13px;color:#B45309"></p><br><button class="btn" onclick="showStep(4)">Next - Agent Details →</button></div>
+<div id="step4" style="display:none"><br><div class="grid"><div><label>Agent Name</label><input id="agentName" placeholder="Mihai"></div><div><label>Agent Phone</label><input id="agentPhone" placeholder="+1 555 123 4567"></div><div><label>Agent Email</label><input id="agentEmail" placeholder="agent@email.com"></div><div><label>Agency</label><input id="agency" placeholder="AceListAI Realty"></div></div><br><button class="btn" style="font-size:18px;padding:14px 26px" onclick="generate()">✨ Generate Description</button><p style="font-size:13px">Uses 1 credit. You have <span id="credits2">-</span> credits.</p></div>
+<div class="box"><h3>Your Listing:</h3><p id="mainOut">Your description will appear here.</p><button class="btn2" onclick="copyTxt('mainOut')">Copy</button></div>
+<div class="box"><h3>✨ 3 Variations - Pick your favorite</h3><div id="vars"><p>Generate to see 3 variations.</p></div></div>
+<div class="box"><h3>📧 3 Email Subject Lines</h3><div id="emails"><p>Generate to see email subjects.</p></div></div>
+<div class="box"><h3>📱 Social Media</h3><p id="socialOut">Social caption will appear here after you Generate.</p><button class="btn2" onclick="copyTxt('socialOut')">Copy Social</button></div>
+<div class="box"><h3>🌐 Property Website - Preview</h3><div><button class="tplbtn on" onclick="setTpl('classic',this)">Classic</button> <button class="tplbtn" onclick="setTpl('luxe',this)">Luxe Editorial</button> <button class="tplbtn" onclick="setTpl('sanctuary',this)">Sanctuary</button> <button class="tplbtn" onclick="setTpl('horizon',this)">Horizon</button></div><br><div class="site" id="sitePrev"><img id="siteImg" src="https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=1200&q=80"><div style="padding:16px"><h2 id="siteTitle">Your property website will appear here.</h2><p id="siteDesc">Generate to see preview.</p><div style="display:flex;gap:14px;flex-wrap:wrap"><div style="flex:1"><b>LISTED BY</b><br><span id="siteAgent">Agent</span></div><div style="flex:1"><b>I am interested</b><br><input id="buyerName" placeholder="Your name"><input id="buyerEmail" placeholder="Your email" style="margin-top:6px"><button class="btn" style="margin-top:6px" onclick="alert('Thank you! Agent will contact you.')">Send Interest</button></div></div></div></div></div>
+<div class="box"><h3>🖨 Flyer PDF - Print</h3><p id="flyerOut">Flyer text will appear here after you Generate.</p><button class="btn" onclick="window.print()">Print / Save as PDF</button></div></div>
+<div class="card" id="my"><h2>📂 My Generations - Saved securely on server</h2><p>See them from any phone after you login.</p><div id="myList">Login to see your saved generations.</div></div>
+<div class="card" id="pricing"><h2>💰 Pricing - USD</h2><p>Start free with 3. When they finish, pick a plan.</p><div class="price"><div class="plan"><h3>Free</h3><h2>$0</h2><p>3 total, one time<br>0 images</p></div><div class="plan"><h3>Starter</h3><h2>$5 / month</h2><p>10 texts + 3 images</p></div><div class="plan pop"><span class="badge">MOST POPULAR</span><h3>Pro</h3><h2>$12 / month</h2><p>50 texts + 10 images<br>Max 10 / day</p></div><div class="plan"><h3>Business</h3><h2>$39 / month</h2><p>200 texts + 50 images</p></div></div><p style="font-size:13px;color:#666">30-day money-back if you used less than 10 credits.</p></div>
+<div class="card" style="text-align:center;padding:18px"><h2 style="margin:6px">Your first 3 listings are on us.</h2><button class="btn" style="max-width:300px" onclick="document.getElementById('create').scrollIntoView()">Start Free →</button></div>
+<div class="cookie" id="cookieBar">🍪 We use cookies to improve your experience. <button class="btn" onclick="acceptCookies()">Got it</button></div>
+<script>
+let beds=3,baths=2,currentTpl='classic',photos=[]; const demoImg="https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=1200&q=80";
+function chg(k,d){ if(k=='beds'){beds=Math.max(0,beds+d);document.getElementById('bedsV').innerText=beds;} else {baths=Math.max(0,baths+d);document.getElementById('bathsV').innerText=baths;} }
+function showStep(n){ [1,2,3,4].forEach(i=>{document.getElementById('step'+i).style.display=i==n?'block':'none';document.getElementById('s'+i).classList.toggle('on',i==n);}); }
+function loadPhotos(inp){ photos=[]; document.getElementById('thumbs').innerHTML=''; document.getElementById('photoMsg').innerText=''; const files=[...inp.files].slice(0,3); if(inp.files.length>3) document.getElementById('photoMsg').innerText='Doar primele 3 poze sunt luate.'; files.forEach(f=>{ if(f.size>1024*1024){ document.getElementById('photoMsg').innerText+=' '+f.name+' e prea mare (>1MB).'; return; } const r=new FileReader(); r.onload=e=>{ photos.push(e.target.result); const im=document.createElement('img'); im.src=e.target.result; document.getElementById('thumbs').appendChild(im); if(photos[0]) document.getElementById('siteImg').src=photos[0]; }; r.readAsDataURL(f); }); }
+function setTpl(t,el){ currentTpl=t; document.querySelectorAll('.tplbtn').forEach(b=>b.classList.remove('on')); if(el) el.classList.add('on'); const p=document.getElementById('sitePrev'); if(t=='classic') p.style.fontFamily='Arial'; if(t=='luxe') p.style.fontFamily='Georgia,serif'; if(t=='sanctuary') p.style.fontFamily='Georgia,serif'; if(t=='horizon') p.style.fontFamily='Arial'; }
+function copyTxt(id){ const t=document.getElementById(id).innerText; navigator.clipboard.writeText(t); alert('Copied!'); }
+async function doAuth(mode){ const msg=document.getElementById('authMsg'); const btn=document.getElementById('loginBtn'); const email=document.getElementById('email').value.trim(); const pass=document.getElementById('pass').value; if(!email||!pass){ msg.innerText='Scrie email + parola mai intai.'; alert('Scrie email + parola mai intai.'); return; } msg.innerText='Se verifica... asteapta 2 secunde...'; if(btn) btn.innerText='Se verifica...'; try{ const r=await fetch('/api/'+mode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password:pass})}); let d={}; try{ d=await r.json(); }catch(e){ msg.innerText='Serverul nu a raspuns JSON. Status: '+r.status; alert('Serverul nu a raspuns. Status: '+r.status); if(btn) btn.innerText='Login'; return; } if(!r.ok){ msg.innerText=d.error||'Eroare logare'; alert(d.error||'Eroare'); if(btn) btn.innerText='Login'; return; } msg.innerText='Bine ai venit! Esti logat ca '+email+' - te duc la Create...'; document.getElementById('auth').style.display='none'; const _tb=document.getElementById('topLoginBtn'); if(_tb) _tb.innerText='Logout'; document.getElementById('topUser').innerText='Logged in: '+email; await loadMe(); document.getElementById('create').scrollIntoView({behavior:'smooth'}); }catch(e){ msg.innerText='Eroare conexiune: '+e.message; alert('Eroare conexiune: '+e.message); } if(btn) btn.innerText='Login'; }
+async function logout(){ await fetch('/api/logout',{method:'POST'}); loadMe(); }
+function togglePass(){ const p=document.getElementById('pass'); p.type=p.type==='password'?'text':'password'; }
+async function resetPass(){ const email=document.getElementById('email').value; if(!email){ alert('Scrie mai intai emailul sus.'); return; } const np=prompt('Scrie parola NOUA pentru '+email); if(!np||np.length<4){ alert('Parola noua trebuie sa aiba minim 4 caractere.'); return; } const r=await fetch('/api/reset',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password:np})}); const d=await r.json(); if(!r.ok){ alert(d.error||'Eroare'); return; } alert('Parola schimbata! Acum scrie parola noua si apasa Login.'); document.getElementById('pass').value=np; }
+function topLoginClick(){ const btn=document.getElementById('topLoginBtn'); if(btn && btn.innerText==='Logout'){ logout(); } else { const a=document.getElementById('auth'); if(a){ a.style.display='block'; a.scrollIntoView(); } } }
+async function loadMe(){ const r=await fetch('/api/me'); const d=await r.json(); if(d.user){ document.getElementById('auth').style.display='none'; const tb=document.getElementById('topLoginBtn'); if(tb) tb.innerText='Logout'; document.getElementById('topUser').innerText='Logged in: '+d.user.email+' • '+d.user.credits+' credits'; document.getElementById('credits').innerText='Credits left: '+d.user.credits; document.getElementById('credits2').innerText=d.user.credits; document.getElementById('authMsg').innerText='Logged in as '+d.user.email; const m=await fetch('/api/my'); const md=await m.json(); document.getElementById('myList').innerHTML=md.items.map(x=>'<div style="border:1px solid #eee;padding:10px;border-radius:10px;margin-top:8px"><b>'+((x.address||x.title||''))+'</b> — '+((x.listing_text||x.description||'')).slice(0,120)+'</div>').join('')||'No generations yet.'; } else { const tb2=document.getElementById('topLoginBtn'); if(tb2) tb2.innerText='Login / Register'; const aa=document.getElementById('auth'); if(aa) aa.style.display='block'; document.getElementById('topUser').innerText='Not logged in'; document.getElementById('credits').innerText='Credits left: -'; } }
+async function generate(){ const body={address:document.getElementById('address').value,price:document.getElementById('price').value,beds,sqft:document.getElementById('sqft').value,type:document.getElementById('type').value,tone:document.getElementById('tone').value,length:document.getElementById('length').value,features:document.getElementById('features').value}; const r=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); const d=await r.json(); if(!r.ok){ alert(d.error||'Error'); return; } const o=d.out; document.getElementById('mainOut').innerText=o.main; document.getElementById('vars').innerHTML='<div><b>Variation 1 - Family</b><p>'+o.v1+'</p></div><div><b>Variation 2 - Luxury</b><p>'+o.v2+'</p></div><div><b>Variation 3 - Smart Buy</b><p>'+o.v3+'</p></div>'; document.getElementById('emails').innerHTML='<div>1. '+o.emails[0]+'</div><div>2. '+o.emails[1]+'</div><div>3. '+o.emails[2]+'</div>'; document.getElementById('socialOut').innerText=o.social; document.getElementById('siteTitle').innerText=o.addr+' — '+o.price; document.getElementById('siteDesc').innerText=o.main; document.getElementById('siteAgent').innerText=(document.getElementById('agentName').value||'Agent')+' • '+(document.getElementById('agentPhone').value||''); document.getElementById('flyerOut').innerText=o.main+'\\n\\n'+o.addr+' • '+o.price+' • Contact: '+(document.getElementById('agentName').value||'Agent'); if(photos[0]) document.getElementById('siteImg').src=photos[0]; loadMe(); window.scrollTo({top:document.getElementById('mainOut').offsetTop-100,behavior:'smooth'}); }
+let lastScroll=0; window.addEventListener('scroll',()=>{ const h=document.getElementById('mainHeader'); if(!h) return; const y=window.scrollY; if(y>120 && y>lastScroll){ h.classList.add('header-hidden'); } else { h.classList.remove('header-hidden'); } lastScroll=y; },{passive:true}); function acceptCookies(){ try{localStorage.setItem('ace_cookies','yes');}catch(e){} document.getElementById('cookieBar').style.display='none'; } try{ if(localStorage.getItem('ace_cookies')==='yes'){ document.getElementById('cookieBar').style.display='none'; } }catch(e){} loadMe();
+</script></body></html>`;
