@@ -321,14 +321,16 @@ const HTML=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta nam
   .box:not(#webPreviewBox):not(#flyerBox) { display: none !important; }
   #webPreviewBox, #flyerBox { border: none !important; background: #fff !important; padding: 0 !important; margin: 0 !important; }
   #webPreviewBox > h3, #flyerBox > h3, #webPreviewBox #siteDesc { display: none !important; }
+  #webPreviewBox .site > div > div > div:last-child { display: none !important; }
   .site { border: 2px solid #0A1A3A !important; border-radius: 12px 12px 0 0 !important; border-bottom: none !important; }
   .site-gallery { height: auto !important; background: #F3F4F6 !important; padding: 6px !important; align-items: center !important; }
-  .site-gallery img { object-fit: contain !important; height: auto !important; background: #fff !important; }
+  .site-gallery img { object-fit: contain !important; width: auto !important; max-width: 100% !important; height: auto !important; margin: 0 auto !important; background: transparent !important; }
   .site-gallery .main-pic { max-height: 220px !important; }
   .site-side { height: auto !important; }
   .site-side img { max-height: 106px !important; }
   #flyerBox { border: 2px solid #0A1A3A !important; border-top: none !important; border-radius: 0 0 12px 12px !important; padding: 0 16px 16px 16px !important; }
 }
+
 </style>
 </head><body>
 <header id="mainHeader"><div class="logo" onclick="window.scrollTo({top:0,behavior:'smooth'})" style="display:inline-flex;align-items:center;gap:10px;cursor:pointer;">
