@@ -9,3 +9,7 @@ database_id = "7fb79e91-36d5-4bc3-b966-5bc89a9ad13f"
 
 [ai]
 binding = "AI"
+
+[vars]
+MAIL_FROM = "AceListo <noreply@acelisto.com>"
+SITE_URL = "https://acelisto.com"
