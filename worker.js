@@ -355,7 +355,9 @@ let beds=3,baths=2,currentTpl='classic',photos=[]; const demoImg="https://images
 function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 function chg(k,d){ if(k=='beds'){beds=Math.max(0,beds+d);document.getElementById('bedsV').innerText=beds;} else {baths=Math.max(0,baths+d);document.getElementById('bathsV').innerText=baths;} }
 function showStep(n){ [1,2,3,4].forEach(i=>{document.getElementById('step'+i).style.display=i==n?'block':'none';document.getElementById('s'+i).classList.toggle('on',i==n);}); }
-function loadPhotos(inp){ photos=[]; document.getElementById('thumbs').innerHTML=''; document.getElementById('photoMsg').innerText=''; const files=[...inp.files].slice(0,3); if(inp.files.length>3) document.getElementById('photoMsg').innerText='Only the first 3 photos are used.'; files.forEach(f=>{ if(f.size>1024*1024){ document.getElementById('photoMsg').innerText+=' '+f.name+' is too large (over 1 MB).'; return; } const r=new FileReader(); r.onload=e=>{ photos.push(e.target.result); const im=document.createElement('img'); im.src=e.target.result; document.getElementById('thumbs').appendChild(im); if(photos[0]) document.getElementById('siteImg').src=photos[0]; }; r.readAsDataURL(f); }); }
+function loadPhotos(inp){ photos=[]; document.getElementById('thumbs').innerHTML=''; document.getElementById('photoMsg').innerText=''; const files=[...inp.files].slice(0,3); if(inp.files.length>3) document.getElementById('photoMsg').innerText='Only the first 3 photos are used.'; files.forEach(f=>{ if(f.size>1024*1024){ document.getElementById('photoMsg').innerText+=' '+f.name+' is too large (over 1 MB).'; return; } const r=new FileReader(); r.onload=e=>{ photos.push(e.target.result); const im=document.createElement('img'); im.src=e.target.result; document.getElementById('thumbs').appendChild(im); if(photos[0]) document.getElementById('siteImg').src=photos[0];
+if(photos[1]) document.getElementById('siteImg2').src=photos[1];
+if(photos[2]) document.getElementById('siteImg3').src=photos[2]; }; r.readAsDataURL(f); }); }
 function setTpl(t,el){ currentTpl=t; document.querySelectorAll('.tplbtn').forEach(b=>b.classList.remove('on')); if(el) el.classList.add('on'); const p=document.getElementById('sitePrev'); if(t=='classic') p.style.fontFamily='Arial'; if(t=='luxe') p.style.fontFamily='Georgia,serif'; if(t=='sanctuary') p.style.fontFamily='Georgia,serif'; if(t=='horizon') p.style.fontFamily='Arial'; }
 function copyTxt(id){ const t=document.getElementById(id).innerText; navigator.clipboard.writeText(t); alert('Copied!'); }
 async function doAuth(mode){ const msg=document.getElementById('authMsg'); const btn=document.getElementById('loginBtn'); const email=document.getElementById('email').value.trim(); const pass=document.getElementById('pass').value; if(!email||!pass){ msg.innerText='Please enter your email and password first.'; alert('Please enter your email and password first.'); return; } msg.innerText='Checking... please wait a moment...'; if(btn) btn.innerText='Checking...'; try{ const r=await fetch('/api/'+mode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password:pass})}); let d={}; try{ d=await r.json(); }catch(e){ msg.innerText='The server did not return valid JSON. Status: '+r.status; alert('The server did not respond. Status: '+r.status); if(btn) btn.innerText='Login'; return; } if(!r.ok){ msg.innerText=d.error||'Login error'; alert(d.error||'Error'); if(btn) btn.innerText='Login'; return; } msg.innerText='Welcome! You are logged in as '+email+' — taking you to Create...'; document.getElementById('auth').style.display='none'; const _tb=document.getElementById('topLoginBtn'); if(_tb) _tb.innerText='Logout'; document.getElementById('topUser').innerText='Logged in: '+email; await loadMe(); document.getElementById('create').scrollIntoView({behavior:'smooth'}); }catch(e){ msg.innerText='Connection error: '+e.message; alert('Connection error: '+e.message); } if(btn) btn.innerText='Login'; }
@@ -382,13 +384,14 @@ async function generate(){
   document.getElementById('siteDesc').innerText=o.main;
   document.getElementById('siteAgent').innerText=(document.getElementById('agentName').value||'Agent')+' • '+(document.getElementById('agentPhone').value||'');
   document.getElementById('flyerOut').innerText=o.main+'\\n\\n'+o.addr+' • '+o.price+' • Contact: '+(document.getElementById('agentName').value||'Agent');
-  const qrEl=document.getElementById('qrImg');
-if(qrEl){
-  const qrText=encodeURIComponent((o.addr||'Property')+' - '+(o.price||'')+' | Contact: '+(document.getElementById('agentPhone').value||'https://acelisto.com'));
-  qrEl.src=qrEndpoint+qrText;
-}
-
+    const qrEl=document.getElementById('qrImg');
+  if(qrEl){
+    const qrText=encodeURIComponent((o.addr||'Property')+' - '+(o.price||'')+' | Contact: '+(document.getElementById('agentPhone').value||'https://acelisto.com'));
+    qrEl.src=qrEndpoint+qrText;
+  }
   if(photos[0]) document.getElementById('siteImg').src=photos[0];
+  if(photos[1]) document.getElementById('siteImg2').src=photos[1];
+  if(photos[2]) document.getElementById('siteImg3').src=photos[2];
   loadMe();
   window.scrollTo({top:document.getElementById('mainOut').offsetTop-100,behavior:'smooth'});
 }
@@ -396,5 +399,9 @@ let lastScroll=0; window.addEventListener('scroll',()=>{ const h=document.getEle
 const qrEndpoint = atob('aHR0cHM6Ly9hcGkucXJzZXJ2ZXIuY29tL3YxL2NyZWF0ZS1xci1jb2RlLz9zaXplPTE1MHgxNTAmZGF0YT0=');
 const initQr = document.getElementById('qrImg');
 if(initQr) initQr.src = qrEndpoint + encodeURIComponent('https://acelisto.com');
+const d1=document.getElementById('siteImg'), d2=document.getElementById('siteImg2'), d3=document.getElementById('siteImg3');
+if(d1) d1.src = atob('aHR0cHM6Ly9pbWFnZXMudW5zcGxhc2guY29tL3Bob3RvLTE1Njg2MDUxMTQ5NjctODEzMGYzYTM2OTk0P3c9MTIwMCZxPTgw');
+if(d2) d2.src = atob('aHR0cHM6Ly9pbWFnZXMudW5zcGxhc2guY29tL3Bob3RvLTE2MDA1ODU1NDM0MzQtYmU2MWQxZDUyY2Y4P3c9ODAwJnE9ODA=');
+if(d3) d3.src = atob('aHR0cHM6Ly9pbWFnZXMudW5zcGxhc2guY29tL3Bob3RvLTE2MDA1NjY3NTMxOTAtMWNmZjI4ZDMxOGJmP3c9ODAwJnE9ODA=');
 loadMe(); checkResetHash();
 </script></body></html>`;
