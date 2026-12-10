@@ -291,12 +291,12 @@ Write ONLY the listing description text, with no title, no intro, and no quotes.
 
 const HTML=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ace Listo - Create listings that sell in 10 seconds</title><meta name="description" content="Create real estate listings that sell in 10 seconds. AI listing generator for Zillow, Airbnb, Etsy. Property website, flyer PDF, social media text. Start free with 3 listings."><meta property="og:title" content="Ace Listo - Create listings that sell in 10 seconds"><meta name="robots" content="index, follow"><link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230A1A3A'/><rect x='24' y='14' width='52' height='72' rx='8' fill='%23FFFFFF'/><text x='33' y='32' font-size='16' fill='%230A1A3A' font-family='Arial' font-weight='900'>A</text><polygon points='38,37 43,43 38,49 33,43' fill='%23FFC107'/><path d='M36 58L50 45L64 58' stroke='%230A1A3A' stroke-width='5' stroke-linecap='round' stroke-linejoin='round' fill='none'/><path d='M50 56L52.5 62.5L59 65L52.5 67.5L50 74L47.5 67.5L41 65L47.5 62.5L50 56Z' fill='%23FFC107'/></svg>">
 <style>*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#FFFBF0;color:#0A1A3A}header{background:#0A1A3A;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:10;transition:transform .3s ease}header.header-hidden{transform:translateY(-100%)}header a{color:#fff;text-decoration:none}.logo{font-size:24px;font-weight:900;cursor:pointer}.logo b{color:#FFC107}nav a{margin:0 10px;font-weight:700}.btn{background:#FFC107;color:#0A1A3A;border:0;padding:10px 18px;border-radius:999px;font-weight:900;cursor:pointer}.btn2{background:#fff;color:#0A1A3A;border:2px solid #0A1A3A;padding:8px 14px;border-radius:999px;font-weight:800;cursor:pointer}.hero{max-width:1100px;margin:18px auto;background:#fff;border-radius:20px;overflow:hidden;display:grid;grid-template-columns:1.1fr 1fr}.hero img{width:100%;height:auto;max-height:420px;object-fit:contain;align-self:center;background:#0A1A3A}.hero-txt{padding:32px}.hero-txt h1{font-size:44px;line-height:1.1;margin:8px 0}.card{max-width:1100px;margin:22px auto;background:#fff;border-radius:20px;padding:28px;box-shadow:0 4px 20px rgba(10,26,58,.06)}.steps{display:flex;gap:8px;flex-wrap:wrap}.step{padding:10px 14px;border-radius:999px;border:2px solid #E5E7EB;font-weight:800;cursor:pointer;background:#fff}.step.on{background:#0A1A3A;color:#fff;border-color:#0A1A3A}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}input,select,textarea{width:100%;padding:12px;border:2px solid #E5E7EB;border-radius:12px;font-size:15px}label{font-weight:800;font-size:13px}.plusminus{display:flex;gap:8px;align-items:center}.plusminus button{width:42px;height:42px;border-radius:50%;border:2px solid #0A1A3A;background:#fff;font-size:20px;font-weight:900;cursor:pointer}.plusminus b{font-size:20px;min-width:30px;text-align:center}.box{border:2px solid #FFE08A;background:#FFFBEB;border-radius:16px;padding:16px;margin-top:14px}.tplbtn{padding:8px 14px;border-radius:999px;border:2px solid #0A1A3A;background:#fff;font-weight:800;cursor:pointer}.tplbtn.on{background:#FFC107}.site{border-radius:16px;overflow:hidden;border:2px solid #E5E7EB}
-.site-gallery{display:grid;grid-template-columns:1.45fr 1fr;gap:6px;height:320px;overflow:hidden;background:#0A1A3A}
-.site-gallery img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}
-.site-gallery .main-pic{height:320px}
-.site-side{display:grid;grid-template-rows:1fr 1fr;gap:6px;height:320px;overflow:hidden}
-.site-side img{height:157px}
-@media(max-width:600px){.site-gallery{grid-template-columns:1fr}.site-gallery .main-pic{height:220px}.site-side{grid-template-columns:1fr 1fr;grid-template-rows:1fr;height:120px}}.price{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.plan{border:2px solid #E5E7EB;border-radius:16px;padding:18px;text-align:center}.plan.pop{border-color:#FFC107;background:#FFFBEB}.badge{background:#FFC107;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:900}.cookie{position:fixed;left:12px;right:12px;bottom:12px;background:#0A1A3A;color:#fff;padding:14px;border-radius:14px;display:flex;justify-content:space-between;gap:12px;z-index:20}.thumbs{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}.thumbs img{width:100px;height:80px;object-fit:cover;border-radius:10px;border:2px solid #FFC107}.note{background:#FFF3CD;border:1px solid #FFC107;padding:10px;border-radius:10px;font-size:13px}@media(max-width:800px){.hero,.grid,.price{grid-template-columns:1fr}nav{display:none}}
+.site-gallery{display:grid;grid-template-columns:1.5fr 1fr;gap:8px;background:#F3F4F6;padding:8px;align-items:center}
+.site-gallery img{width:100%;height:auto;max-height:360px;object-fit:contain;display:block;border-radius:8px;background:#fff}
+.site-gallery .main-pic{max-height:360px}
+.site-side{display:grid;grid-template-rows:1fr 1fr;gap:8px}
+.site-side img{max-height:176px}
+.price{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.plan{border:2px solid #E5E7EB;border-radius:16px;padding:18px;text-align:center}.plan.pop{border-color:#FFC107;background:#FFFBEB}.badge{background:#FFC107;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:900}.cookie{position:fixed;left:12px;right:12px;bottom:12px;background:#0A1A3A;color:#fff;padding:14px;border-radius:14px;display:flex;justify-content:space-between;gap:12px;z-index:20}.thumbs{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}.thumbs img{width:100px;height:80px;object-fit:cover;border-radius:10px;border:2px solid #FFC107}.note{background:#FFF3CD;border:1px solid #FFC107;padding:10px;border-radius:10px;font-size:13px}@media(max-width:800px){.hero,.grid,.price{grid-template-columns:1fr}nav{display:none}}
 @media(max-width:600px){
  header{flex-wrap:nowrap!important;gap:6px;padding:8px 10px;align-items:center}
  header .logo{font-size:17px;white-space:nowrap;flex-shrink:0}
@@ -308,7 +308,7 @@ const HTML=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta nam
  .card{margin:10px;padding:14px;border-radius:14px}
  .card .btn, .hero .btn{width:100%;padding:13px}
  .card .btn2{width:100%;margin-top:6px}
- .site img{height:180px}
+ .site-gallery{grid-template-columns:1fr}.site-gallery .main-pic{max-height:240px}.site-side{grid-template-columns:1fr 1fr;grid-template-rows:1fr}.site-side img{max-height:130px}
  .cookie{flex-direction:column;text-align:center;left:8px;right:8px;bottom:8px}
  .cookie .btn{width:auto!important;padding:9px 22px!important}
 }
@@ -320,15 +320,17 @@ const HTML=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta nam
   #create > h2, #create > p { display: none !important; }
   .box:not(#webPreviewBox):not(#flyerBox) { display: none !important; }
   #webPreviewBox, #flyerBox { border: none !important; background: #fff !important; padding: 0 !important; margin: 0 !important; }
-  #webPreviewBox > h3, #flyerBox > h3 { display: none !important; }
-  #webPreviewBox #siteDesc { display: none !important; }
+  #webPreviewBox > h3, #flyerBox > h3, #webPreviewBox #siteDesc { display: none !important; }
   .site { border: 2px solid #0A1A3A !important; border-radius: 12px 12px 0 0 !important; border-bottom: none !important; }
-  .site-gallery, .site-gallery .main-pic, .site-side { height: 220px !important; }
-  .site-side img { height: 107px !important; }
+  .site-gallery { height: auto !important; background: #F3F4F6 !important; padding: 6px !important; align-items: center !important; }
+  .site-gallery img { object-fit: contain !important; height: auto !important; background: #fff !important; }
+  .site-gallery .main-pic { max-height: 220px !important; }
+  .site-side { height: auto !important; }
+  .site-side img { max-height: 106px !important; }
   #flyerBox { border: 2px solid #0A1A3A !important; border-top: none !important; border-radius: 0 0 12px 12px !important; padding: 0 16px 16px 16px !important; }
 }
-
-</style></head><body>
+</style>
+</head><body>
 <header id="mainHeader"><div class="logo" onclick="window.scrollTo({top:0,behavior:'smooth'})" style="display:inline-flex;align-items:center;gap:10px;cursor:pointer;">
   <svg width="32" height="40" viewBox="0 0 36 44" fill="none" xmlns="http://www.w3.org/2000/svg">
     <rect x="1.5" y="1.5" width="33" height="41" rx="5" fill="#FFFFFF" stroke="#FFC107" stroke-width="2"/>
