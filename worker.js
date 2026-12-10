@@ -265,6 +265,8 @@ Write ONLY the listing description text, with no title, no intro, and no quotes.
     } catch (e) {
       base = "AI_ERROR: " + String(e && e.message ? e.message : e);
     }
+  }
+
 
   // 2. Șablon de rezervă (Fallback garantat)
   const feat = features.split(",").map(s => s.trim()).filter(Boolean);
