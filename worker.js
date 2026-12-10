@@ -237,7 +237,7 @@ Highlight these features naturally: ${features}.
 Tone: ${tone}. Length: ${lengthGuide}.
 Write ONLY the listing description text, with no title, no intro, and no quotes.`;
 
-      const response = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+	  const response = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
         messages: [
           { role: "system", content: "You are an expert American real estate copywriter. Output only the clean listing text." },
           { role: "user", content: prompt }
