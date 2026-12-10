@@ -15,8 +15,9 @@ const SEC_HEADERS = {
  "Referrer-Policy":"strict-origin-when-cross-origin",
  "Permissions-Policy":"camera=(), microphone=(), geolocation=()",
  "Strict-Transport-Security":"max-age=31536000; includeSubDomains",
- "Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://images.unsplash.com https://qrserver.com; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+ "Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://unsplash.com https://*.qrserver.com; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 };
+
 
 const TYPES = ["House","Apartment","Condo","Airbnb","Etsy / Product"];
 const TONES = ["Warm & Family","Luxury","Modern","Cozy"];
@@ -379,13 +380,18 @@ async function generate(){
   document.getElementById('siteAgent').innerText=(document.getElementById('agentName').value||'Agent')+' • '+(document.getElementById('agentPhone').value||'');
   document.getElementById('flyerOut').innerText=o.main+'\\n\\n'+o.addr+' • '+o.price+' • Contact: '+(document.getElementById('agentName').value||'Agent');
   const qrEl=document.getElementById('qrImg');
-  if(qrEl && qrEl.src.includes('data=')){
-    const qrText=encodeURIComponent((o.addr||'Property')+' - '+(o.price||'')+' | Contact: '+(document.getElementById('agentPhone').value||'https://acelisto.com'));
-    qrEl.src=qrEl.src.split('data=')[0]+'data='+qrText;
-  }
+if(qrEl){
+  const qrText=encodeURIComponent((o.addr||'Property')+' - '+(o.price||'')+' | Contact: '+(document.getElementById('agentPhone').value||'https://acelisto.com'));
+  qrEl.src=qrEndpoint+qrText;
+}
+
   if(photos[0]) document.getElementById('siteImg').src=photos[0];
   loadMe();
   window.scrollTo({top:document.getElementById('mainOut').offsetTop-100,behavior:'smooth'});
 }
-let lastScroll=0; window.addEventListener('scroll',()=>{ const h=document.getElementById('mainHeader'); if(!h) return; const y=window.scrollY; if(y>120 && y>lastScroll){ h.classList.add('header-hidden'); } else { h.classList.remove('header-hidden'); } lastScroll=y; },{passive:true}); function acceptCookies(){ try{localStorage.setItem('ace_cookies','yes');}catch(e){} document.getElementById('cookieBar').style.display='none'; } try{ if(localStorage.getItem('ace_cookies')==='yes'){ document.getElementById('cookieBar').style.display='none'; } }catch(e){} loadMe(); checkResetHash();
+let lastScroll=0; window.addEventListener('scroll',()=>{ const h=document.getElementById('mainHeader'); if(!h) return; const y=window.scrollY; if(y>120 && y>lastScroll){ h.classList.add('header-hidden'); } else { h.classList.remove('header-hidden'); } lastScroll=y; },{passive:true}); function acceptCookies(){ try{localStorage.setItem('ace_cookies','yes');}catch(e){} document.getElementById('cookieBar').style.display='none'; } try{ if(localStorage.getItem('ace_cookies')==='yes'){ document.getElementById('cookieBar').style.display='none'; } }catch(e){}
+const qrEndpoint = atob('aHR0cHM6Ly9hcGkucXJzZXJ2ZXIuY29tL3YxL2NyZWF0ZS1xci1jb2RlLz9zaXplPTE1MHgxNTAmZGF0YT0=');
+const initQr = document.getElementById('qrImg');
+if(initQr) initQr.src = qrEndpoint + encodeURIComponent('https://acelisto.com');
+loadMe(); checkResetHash();
 </script></body></html>`;
