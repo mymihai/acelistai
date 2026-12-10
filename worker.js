@@ -228,6 +228,8 @@ async function makeListing(b, env) {
   const features = b.features || "bright kitchen, spacious living room, quiet neighborhood";
 
   // 1. Generare reală prin Cloudflare Workers AI (fără JSON.parse fragil)
+  // 1. Generare reală prin Cloudflare Workers AI
+  let aiDebugError = "";
   if (env && env.AI) {
     try {
       const lengthGuide = len === "Short" ? "2-3 punchy sentences (around 45 words)" : len === "Long" ? "2 rich paragraphs (around 140 words)" : "1 engaging paragraph (around 85 words)";
@@ -237,16 +239,15 @@ Highlight these features naturally: ${features}.
 Tone: ${tone}. Length: ${lengthGuide}.
 Write ONLY the listing description text, with no title, no intro, and no quotes.`;
 
-      const response = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+      const response = await env.AI.run("@cf/meta/llama-3-8b-instruct", {
         messages: [
           { role: "system", content: "You are an expert American real estate copywriter. Output only the clean listing text." },
           { role: "user", content: prompt }
-        ],
-        max_tokens: 450
+        ]
       });
 
       const aiText = (response && response.response ? response.response : "").trim().replace(/^["']|["']$/g, "");
-      if (aiText && aiText.length > 30) {
+      if (aiText && aiText.length > 20) {
         const cleanAddr = addr.split(",")[0].replace(/[^A-Za-z0-9]/g, "") || "DreamHome";
         return {
           main: aiText,
@@ -262,11 +263,13 @@ Write ONLY the listing description text, with no title, no intro, and no quotes.
           addr, price, beds, baths, sqft, type
         };
       }
+      aiDebugError = " [Empty AI response: " + JSON.stringify(response) + "]";
     } catch (e) {
-      base = "AI_ERROR: " + String(e && e.message ? e.message : e);
+      aiDebugError = " [AI Error: " + (e && e.message ? e.message : String(e)) + "]";
     }
+  } else {
+    aiDebugError = " [env.AI missing]";
   }
-
 
   // 2. Șablon de rezervă (Fallback garantat)
   const feat = features.split(",").map(s => s.trim()).filter(Boolean);
