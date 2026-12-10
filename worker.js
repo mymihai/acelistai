@@ -227,9 +227,7 @@ async function makeListing(b, env) {
   const len = b.length || "Medium";
   const features = b.features || "bright kitchen, spacious living room, quiet neighborhood";
 
-  // 1. Generare reală prin Cloudflare Workers AI (fără JSON.parse fragil)
-  // 1. Generare reală prin Cloudflare Workers AI
-  let aiDebugError = "";
+  let aiErr = "";
   if (env && env.AI) {
     try {
       const lengthGuide = len === "Short" ? "2-3 punchy sentences (around 45 words)" : len === "Long" ? "2 rich paragraphs (around 140 words)" : "1 engaging paragraph (around 85 words)";
@@ -239,7 +237,7 @@ Highlight these features naturally: ${features}.
 Tone: ${tone}. Length: ${lengthGuide}.
 Write ONLY the listing description text, with no title, no intro, and no quotes.`;
 
-      const response = await env.AI.run("@cf/meta/llama-3-8b-instruct", {
+      const response = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
         messages: [
           { role: "system", content: "You are an expert American real estate copywriter. Output only the clean listing text." },
           { role: "user", content: prompt }
@@ -263,19 +261,20 @@ Write ONLY the listing description text, with no title, no intro, and no quotes.
           addr, price, beds, baths, sqft, type
         };
       }
-      aiDebugError = " [Empty AI response: " + JSON.stringify(response) + "]";
+      aiErr = " [AI empty]";
     } catch (e) {
-      aiDebugError = " [AI Error: " + (e && e.message ? e.message : String(e)) + "]";
+      aiErr = " [AI err: " + (e && e.message ? e.message : String(e)) + "]";
     }
   } else {
-    aiDebugError = " [env.AI missing]";
+    aiErr = " [No AI binding]";
   }
 
-  // 2. Șablon de rezervă (Fallback garantat)
+  // Fallback garantat
   const feat = features.split(",").map(s => s.trim()).filter(Boolean);
   let base = `Stunning ${beds}-bed ${type.toLowerCase()} in ${addr} — ${price}. ${sqft} sq ft, ${beds} beds, ${baths} baths. ${feat.join(", ")}. Perfect for buyers seeking space, natural light, and comfort. Move-in ready, close to schools, parks, and shops. Schedule a tour today!`;
   if (len === "Short") base = `Stunning ${beds}-bed in ${addr} — ${price}. ${sqft} sq ft, ${beds} beds, ${baths} baths. ${feat.slice(0, 2).join(", ")}. Move-in ready — book a tour!`;
   if (len === "Long") base += ` Enjoy mornings in the bright kitchen, evenings in the spacious living room, and weekends in a quiet, welcoming neighborhood. Ample storage, parking, and top-rated schools nearby. Schedule your private showing before it's gone!`;
+  base += aiErr;
 
   const v1 = `✨ FAMILY DREAM: ${base}`;
   const v2 = `🏡 LUXURY LIVING: Discover this elegant ${beds}-bed home in ${addr}. ${price} for ${sqft} sq ft of timeless style, comfort, and light. ${feat.join(", ")}. A rare opportunity — schedule your private tour.`;
