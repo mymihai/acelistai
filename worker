@@ -300,7 +300,18 @@ const HTML=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta nam
  .site img{height:180px}
  .cookie{flex-direction:column;text-align:center;left:8px;right:8px;bottom:8px}
  .cookie .btn{width:auto!important;padding:9px 22px!important}
-}</style></head><body>
+}
+@media print {
+  body { background: #fff !important; }
+  header, .hero, #auth, .steps, #step1, #step2, #step3, #step4, #my, #pricing, .cookie, button, .tplbtn, .note, #buyerName, #buyerEmail { display: none !important; }
+  .card { box-shadow: none !important; margin: 0 !important; padding: 0 !important; }
+  .box { border: none !important; background: #fff !important; padding: 0 !important; margin: 0 !important; page-break-inside: avoid; }
+  /* Ascunde casetele cu 3 variations, email si social la printare, lasand doar Website Preview + Flyer */
+  .box:nth-of-type(1), .box:nth-of-type(2), .box:nth-of-type(3), .box:nth-of-type(4) { display: none !important; }
+  .site { border: 2px solid #0A1A3A !important; }
+  .site img { height: 340px !important; }
+}
+</style></head><body>
 <header id="mainHeader"><div class="logo" onclick="window.scrollTo({top:0,behavior:'smooth'})" style="display:inline-flex;align-items:center;gap:10px;cursor:pointer;">
   <svg width="32" height="40" viewBox="0 0 36 44" fill="none" xmlns="http://www.w3.org/2000/svg">
     <rect x="1.5" y="1.5" width="33" height="41" rx="5" fill="#FFFFFF" stroke="#FFC107" stroke-width="2"/>
