@@ -227,35 +227,40 @@ async function makeListing(b, env) {
   const len = b.length || "Medium";
   const features = b.features || "bright kitchen, spacious living room, quiet neighborhood";
 
-  // 1. Generare reală prin Cloudflare Workers AI
+  // 1. Generare reală prin Cloudflare Workers AI (fără JSON.parse fragil)
   if (env && env.AI) {
     try {
-      const prompt = `Write a real estate listing in American English for a ${beds}-bed, ${baths}-bath ${type} (${sqft} sq ft) at ${addr}, priced at ${price}. Features: ${features}. Tone: ${tone}. Length: ${len}.
-Return ONLY a valid JSON object with keys: "main" (string), "v1" (string starting with emoji), "v2" (string starting with emoji), "v3" (string starting with emoji), "emails" (array of 3 subject strings), "social" (string with emojis and 3 hashtags). Do not use newlines inside string values.`;
+      const lengthGuide = len === "Short" ? "2-3 punchy sentences (around 45 words)" : len === "Long" ? "2 rich paragraphs (around 140 words)" : "1 engaging paragraph (around 85 words)";
+      const prompt = `You are a top US real estate copywriter. Write a compelling listing description in American English for:
+Property: ${beds}-bedroom, ${baths}-bathroom ${type} (${sqft} sq ft) located at ${addr}, listed at ${price}.
+Highlight these features naturally: ${features}.
+Tone: ${tone}. Length: ${lengthGuide}.
+Write ONLY the listing description text, with no title, no intro, and no quotes.`;
 
       const response = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
         messages: [
-          { role: "system", content: "You are a real estate copywriter. Output ONLY valid single-line JSON without markdown or newlines inside strings." },
+          { role: "system", content: "You are an expert American real estate copywriter. Output only the clean listing text." },
           { role: "user", content: prompt }
         ],
-        max_tokens: 900
+        max_tokens: 450
       });
 
-      const raw = (response.response || "").replace(/[\r\n]+/g, " ").trim();
-      const jsonMatch = raw.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        const aiOut = JSON.parse(jsonMatch[0]);
-        if (aiOut.main) {
-          return {
-            main: aiOut.main,
-            v1: aiOut.v1 || `✨ ${aiOut.main}`,
-            v2: aiOut.v2 || `🏡 ${aiOut.main}`,
-            v3: aiOut.v3 || `💰 ${aiOut.main}`,
-            emails: Array.isArray(aiOut.emails) && aiOut.emails.length >= 3 ? aiOut.emails : [`New listing: ${addr}`, `Just listed: ${beds}-bed in ${addr}`, `Tour ${addr} — ${price}`],
-            social: aiOut.social || `🏡 JUST LISTED in ${addr} — ${price}! #RealEstate #JustListed`,
-            addr, price, beds, baths, sqft, type
-          };
-        }
+      const aiText = (response && response.response ? response.response : "").trim().replace(/^["']|["']$/g, "");
+      if (aiText && aiText.length > 30) {
+        const cleanAddr = addr.split(",")[0].replace(/[^A-Za-z0-9]/g, "") || "DreamHome";
+        return {
+          main: aiText,
+          v1: `✨ FAMILY DREAM: ${aiText}`,
+          v2: `🏡 LUXURY LIVING: Experience refined living at ${addr} (${price}). ${aiText}`,
+          v3: `💰 SMART INVESTMENT: ${beds} Beds • ${baths} Baths • ${sqft} Sq Ft in ${addr} for ${price}. ${aiText}`,
+          emails: [
+            `Just Listed: ${beds}-Bed ${type} in ${addr} — ${price}`,
+            `New on Market: ${addr} (${sqft} sq ft) — Schedule a Tour`,
+            `Private Showing Available: ${addr} — ${price}`
+          ],
+          social: `🏡 JUST LISTED in ${addr}! ${beds} beds • ${baths} baths • ${sqft} sq ft • ${price}\n\n${aiText.slice(0, 180)}...\n\nDM to book your private tour! #JustListed #RealEstate #${cleanAddr}`,
+          addr, price, beds, baths, sqft, type
+        };
       }
     } catch (e) {}
   }
