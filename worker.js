@@ -1,89 +1,222 @@
-// Ace Listo V16 FIXED - matches REAL D1 schema:
-// users(id INTEGER, email TEXT, password TEXT, credits INT, plan TEXT, created_at TEXT)
-// sessions(token TEXT, user_id INTEGER, created_at TEXT)
-// generations(id INTEGER, user_id INTEGER, title TEXT, description TEXT, created_at TEXT)
+// Ace Listo - Cloudflare Worker (security-hardened)
+// Existing D1 tables: users, sessions, generations
+// Created automatically: signup_ips, password_resets, login_attempts, anon_usage
+// Optional environment variables / secrets:
+//   RESEND_API_KEY + MAIL_FROM  -> enables "Forgot password" emails
+//   SITE_URL                    -> e.g. https://yourdomain.com (used in reset links)
+//   PBKDF2_ITERATIONS           -> default 100000 (maximum allowed on Workers)
 const PLANS = { free:{texts:3,images:0}, starter:{texts:10,images:3}, pro:{texts:50,images:10}, business:{texts:200,images:50} };
+const SESSION_DAYS = 30;
+const MAX_BODY = 20000;
+const WINDOW_15M = 15*60*1000;
+const SEC_HEADERS = {
+ "X-Content-Type-Options":"nosniff",
+ "X-Frame-Options":"DENY",
+ "Referrer-Policy":"strict-origin-when-cross-origin",
+ "Permissions-Policy":"camera=(), microphone=(), geolocation=()",
+ "Strict-Transport-Security":"max-age=31536000; includeSubDomains",
+ "Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://images.unsplash.com; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+};
+const TYPES = ["House","Apartment","Condo","Airbnb","Etsy / Product"];
+const TONES = ["Warm & Family","Luxury","Modern","Cozy"];
+const LENGTHS = ["Short","Medium","Long"];
+let tablesReady = false;
+
 export default {
  async fetch(req, env){
   const url = new URL(req.url);
   const DB = env.DB;
-  const getCookie = () => { const c=req.headers.get("cookie")||""; const m=c.match(/session=([^;]+)/); return m?decodeURIComponent(m[1]):null; };
-  const getUser = async () => { const tok=getCookie(); if(!tok) return null; const s=await DB.prepare("SELECT u.id,u.email,u.plan,u.credits FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?").bind(tok).first(); return s||null; };
+  const path = url.pathname;
+  const POST = req.method === "POST";
+
+  // ---- static pages ----
+  if(!path.startsWith("/api/")){
+   if(path==="/sitemap.xml"){ const sm=`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${url.origin}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url></urlset>`; return new Response(sm,{headers:{"Content-Type":"application/xml","X-Content-Type-Options":"nosniff"}}); }
+   if(path==="/robots.txt"){ return new Response("User-agent: *\nAllow: /\nSitemap: "+url.origin+"/sitemap.xml",{headers:{"Content-Type":"text/plain","X-Content-Type-Options":"nosniff"}}); }
+   return new Response(HTML,{headers:{...SEC_HEADERS,"Content-Type":"text/html; charset=utf-8"}});
+  }
+
+  // ---- API: CSRF protection (browsers always send Origin on cross-site POSTs) ----
+  if(req.method!=="GET" && req.method!=="HEAD"){ const o=req.headers.get("Origin"); if(o && o!==url.origin) return j({error:"Forbidden"},403); }
+
+  const ip = req.headers.get("CF-Connecting-IP") || "unknown";
+  const getCookie = () => { const c=req.headers.get("cookie")||""; const m=c.match(/(?:^|;\s*)session=([^;]+)/); return m?decodeURIComponent(m[1]):null; };
+  const getUser = async () => { const tok=getCookie(); if(!tok) return null; const s=await DB.prepare("SELECT u.id,u.email,u.plan,u.credits FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.created_at>=datetime('now','-"+SESSION_DAYS+" days')").bind(await sha(tok)).first(); return s||null; };
+
   try{
-  if(url.pathname==="/api/me"){ const u=await getUser(); if(!u) return j({user:null}); return j({user:u}); }
-  if(url.pathname==="/api/register" && req.method==="POST"){ const b=await req.json(); if(!b.email||!b.password) return j({error:"Email and password are required"},400); if(String(b.password).length<8) return j({error:"Password must be at least 8 characters."},400);
-  try{
-    const ip = req.headers.get("CF-Connecting-IP") || (req.headers.get("X-Forwarded-For")||"").split(",")[0].trim() || "unknown";
-    await DB.prepare("CREATE TABLE IF NOT EXISTS signup_ips(ip TEXT, email TEXT, created_at TEXT, PRIMARY KEY(ip, email))").run();
-    const already = await DB.prepare("SELECT * FROM signup_ips WHERE ip=? AND email=?").bind(ip, b.email).first();
-    if(!already){
-      const cnt = await DB.prepare("SELECT COUNT(*) as c FROM signup_ips WHERE ip=?").bind(ip).first();
-      if(cnt && cnt.c >= 1){ return j({error:"An account has already been created from this IP / WiFi network. Please use your existing account."},403); }
-      await DB.prepare("INSERT INTO signup_ips(ip,email,created_at) VALUES(?,?,datetime('now'))").bind(ip,b.email).run();
+   await ensureTables(DB);
+
+   if(path==="/api/me"){ const u=await getUser(); return j({user:u||null}); }
+
+   if(path==="/api/register" && POST){
+    const b=await readJson(req); if(!b) return j({error:"Invalid request"},400);
+    const email=normEmail(b.email); const pw=String(b.password||"");
+    if(!email||!pw) return j({error:"Email and password are required"},400);
+    if(!validEmail(email)) return j({error:"Please enter a valid email address."},400);
+    if(pw.length<8||pw.length>200) return j({error:"Password must be between 8 and 200 characters."},400);
+    const ex=await DB.prepare("SELECT id FROM users WHERE lower(email)=?").bind(email).first(); if(ex) return j({error:"Email already in use"},400);
+    const cnt=await DB.prepare("SELECT COUNT(*) as c FROM signup_ips WHERE ip=?").bind(ip).first();
+    if(cnt && cnt.c>=1) return j({error:"An account has already been created from this IP / WiFi network. Please use your existing account."},403);
+    const ins=await DB.prepare("INSERT INTO users(email,password,plan,credits) VALUES(?,?,?,?)").bind(email,await hashPassword(pw,env),"free",3).run();
+    const uid=ins.meta.last_row_id;
+    await DB.prepare("INSERT INTO signup_ips(ip,email,created_at) VALUES(?,?,datetime('now'))").bind(ip,email).run();
+    const tok=await createSession(DB,uid);
+    return j({ok:true},200,{"Set-Cookie":sessionCookie(tok)});
+   }
+
+   if(path==="/api/login" && POST){
+    const b=await readJson(req); if(!b) return j({error:"Invalid request"},400);
+    const email=normEmail(b.email); const pw=String(b.password||"");
+    const k1="login|"+ip+"|"+email, k2="login|"+email, k3="loginip|"+ip;
+    if(await countAttempts(DB,k1,WINDOW_15M)>=5 || await countAttempts(DB,k2,WINDOW_15M)>=20 || await countAttempts(DB,k3,WINDOW_15M)>=40) return j({error:"Too many attempts. Please try again in 15 minutes."},429);
+    const u=(email && pw.length<=200) ? await DB.prepare("SELECT id,password FROM users WHERE lower(email)=?").bind(email).first() : null;
+    let ok=false;
+    if(u){ ok=await verifyPassword(pw,u.password,env); }
+    else { await pbkdf2(pw.slice(0,200),new Uint8Array(16),iterations(env)); } // same work for unknown emails
+    if(!ok){
+     await DB.prepare("DELETE FROM login_attempts WHERE ts<?").bind(Date.now()-86400000).run();
+     for(const k of [k1,k2,k3]) await addAttempt(DB,k);
+     return j({error:"Incorrect email or password"},400);
     }
-  }catch(e){} const hash=await sha(b.password); const ex=await DB.prepare("SELECT id FROM users WHERE email=?").bind(b.email).first(); if(ex) return j({error:"Email already in use"},400); const ins=await DB.prepare("INSERT INTO users(email,password,plan,credits) VALUES(?,?,?,?)").bind(b.email,hash,"free",3).run(); const uid=ins.meta.last_row_id; const tok=crypto.randomUUID(); await DB.prepare("INSERT INTO sessions(token,user_id) VALUES(?,?)").bind(tok,uid).run(); return j({ok:true},{headers:{"Set-Cookie":`session=${tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`}}); }
-  if(url.pathname==="/api/login" && req.method==="POST"){ const b=await req.json(); const hash=await sha(b.password); let u=await DB.prepare("SELECT * FROM users WHERE email=? AND password=?").bind(b.email,hash).first(); if(!u){ const byEmail=await DB.prepare("SELECT * FROM users WHERE email=?").bind(b.email).first(); if(byEmail && byEmail.password===b.password){ await DB.prepare("UPDATE users SET password=? WHERE id=?").bind(hash,byEmail.id).run(); u=byEmail; } } if(!u) return j({error:"Incorrect email or password"},400); const tok=crypto.randomUUID(); await DB.prepare("INSERT INTO sessions(token,user_id) VALUES(?,?)").bind(tok,u.id).run(); return j({ok:true},{headers:{"Set-Cookie":`session=${tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`}}); }
-  if(url.pathname==="/api/logout" && req.method==="POST"){ const tok=getCookie(); if(tok) await DB.prepare("DELETE FROM sessions WHERE token=?").bind(tok).run(); return new Response(JSON.stringify({ok:true}),{status:200,headers:{"Content-Type":"application/json","Set-Cookie":"session=; Path=/; Max-Age=0"}}); }
-  if(url.pathname==="/api/forgot" && req.method==="POST"){
+    if(!String(u.password).startsWith("pbkdf2$")) await DB.prepare("UPDATE users SET password=? WHERE id=?").bind(await hashPassword(pw,env),u.id).run(); // upgrade old hashes
+    await DB.prepare("DELETE FROM login_attempts WHERE key=?").bind(k1).run();
+    await DB.prepare("DELETE FROM sessions WHERE created_at<datetime('now','-"+SESSION_DAYS+" days')").run();
+    const tok=await createSession(DB,u.id);
+    return j({ok:true},200,{"Set-Cookie":sessionCookie(tok)});
+   }
+
+   if(path==="/api/logout" && POST){
+    const tok=getCookie(); if(tok) await DB.prepare("DELETE FROM sessions WHERE token=?").bind(await sha(tok)).run();
+    return j({ok:true},200,{"Set-Cookie":"session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"});
+   }
+
+   if(path==="/api/forgot" && POST){
     // Always answers the same way, so nobody can use it to find out which emails have accounts.
     if(!env.RESEND_API_KEY || !env.MAIL_FROM) return j({error:"Password reset by email is not set up yet. Please contact support."},503);
-    const b=await req.json(); const email=String(b.email||"").trim();
-    await ensureResetTable(DB);
-    const u=email ? await DB.prepare("SELECT id,email FROM users WHERE email=?").bind(email).first() : null;
+    const b=await readJson(req); if(!b) return j({error:"Invalid request"},400);
+    if(await countAttempts(DB,"forgot|"+ip,3600000)>=10) return j({error:"Too many requests. Please try again later."},429);
+    await addAttempt(DB,"forgot|"+ip);
+    const email=normEmail(b.email);
+    const u=email ? await DB.prepare("SELECT id,email FROM users WHERE lower(email)=?").bind(email).first() : null;
     if(u){
-      const recent=await DB.prepare("SELECT COUNT(*) as c FROM password_resets WHERE user_id=? AND created_at>?").bind(u.id,Date.now()-3600000).first();
-      if(!recent || recent.c<3){
-        const token=(crypto.randomUUID()+crypto.randomUUID()).replace(/-/g,"");
-        await DB.prepare("INSERT INTO password_resets(token_hash,user_id,expires_at,used,created_at) VALUES(?,?,?,0,?)").bind(await sha(token),u.id,Date.now()+3600000,Date.now()).run();
-        await sendResetEmail(env,u.email,url.origin+"/#reset="+token);
-      }
+     const recent=await DB.prepare("SELECT COUNT(*) as c FROM password_resets WHERE user_id=? AND created_at>?").bind(u.id,Date.now()-3600000).first();
+     if(!recent || recent.c<3){
+      const token=randomHex(32);
+      await DB.prepare("INSERT INTO password_resets(token_hash,user_id,expires_at,used,created_at) VALUES(?,?,?,0,?)").bind(await sha(token),u.id,Date.now()+3600000,Date.now()).run();
+      const base=(env.SITE_URL||url.origin).replace(/\/+$/,"");
+      await sendResetEmail(env,u.email,base+"/#reset="+token);
+     }
     }
     return j({ok:true});
-  }
-  if(url.pathname==="/api/reset" && req.method==="POST"){
+   }
+
+   if(path==="/api/reset" && POST){
     // Only works with the secret token that was emailed to the account owner.
-    const b=await req.json(); const token=String(b.token||""); const pw=String(b.password||"");
-    if(!token) return j({error:"This reset link is invalid or has expired. Please request a new one."},400);
-    if(pw.length<8) return j({error:"The new password must be at least 8 characters."},400);
-    await ensureResetTable(DB);
+    const b=await readJson(req); if(!b) return j({error:"Invalid request"},400);
+    const token=String(b.token||""); const pw=String(b.password||"");
+    const bad=()=>j({error:"This reset link is invalid or has expired. Please request a new one."},400);
+    if(!/^[a-f0-9]{64}$/.test(token)) return bad();
+    if(pw.length<8||pw.length>200) return j({error:"The new password must be between 8 and 200 characters."},400);
     const row=await DB.prepare("SELECT token_hash,user_id,expires_at,used FROM password_resets WHERE token_hash=?").bind(await sha(token)).first();
-    if(!row || row.used || row.expires_at<Date.now()) return j({error:"This reset link is invalid or has expired. Please request a new one."},400);
+    if(!row || row.used || row.expires_at<Date.now()) return bad();
     const mark=await DB.prepare("UPDATE password_resets SET used=1 WHERE token_hash=? AND used=0").bind(row.token_hash).run();
-    if(!mark.meta || mark.meta.changes!==1) return j({error:"This reset link is invalid or has expired. Please request a new one."},400);
-    await DB.prepare("UPDATE users SET password=? WHERE id=?").bind(await sha(pw),row.user_id).run();
+    if(!mark.meta || mark.meta.changes!==1) return bad();
+    await DB.prepare("UPDATE users SET password=? WHERE id=?").bind(await hashPassword(pw,env),row.user_id).run();
     await DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(row.user_id).run();
     return j({ok:true});
-  }
-  if(url.pathname==="/api/change-password" && req.method==="POST"){
+   }
+
+   if(path==="/api/change-password" && POST){
     // Only a logged-in user who also knows the current password can change it.
     const user=await getUser(); if(!user) return j({error:"Please log in first."},401);
-    const b=await req.json(); const oldPw=String(b.oldPassword||""); const np=String(b.newPassword||"");
-    if(np.length<8) return j({error:"The new password must be at least 8 characters."},400);
+    const b=await readJson(req); if(!b) return j({error:"Invalid request"},400);
+    const oldPw=String(b.oldPassword||""); const np=String(b.newPassword||"");
+    if(np.length<8||np.length>200) return j({error:"The new password must be between 8 and 200 characters."},400);
+    if(await countAttempts(DB,"chpw|"+user.id,WINDOW_15M)>=5) return j({error:"Too many attempts. Please try again in 15 minutes."},429);
     const row=await DB.prepare("SELECT password FROM users WHERE id=?").bind(user.id).first();
-    if(!row || (row.password!==await sha(oldPw) && row.password!==oldPw)) return j({error:"Your current password is incorrect."},403);
-    await DB.prepare("UPDATE users SET password=? WHERE id=?").bind(await sha(np),user.id).run();
-    const tok=getCookie(); await DB.prepare("DELETE FROM sessions WHERE user_id=? AND token<>?").bind(user.id,tok).run();
+    if(!row || oldPw.length>200 || !(await verifyPassword(oldPw,row.password,env))){ await addAttempt(DB,"chpw|"+user.id); return j({error:"Your current password is incorrect."},403); }
+    await DB.prepare("UPDATE users SET password=? WHERE id=?").bind(await hashPassword(np,env),user.id).run();
+    await DB.prepare("DELETE FROM sessions WHERE user_id=? AND token<>?").bind(user.id,await sha(getCookie())).run();
     return j({ok:true});
-  }
-  if(url.pathname==="/api/generate" && req.method==="POST"){ const b=await req.json(); let user=await getUser(); let credits=3; if(user) credits=user.credits; if(credits<=0) return j({error:"No credits left"},402); if(user){ try{ const cnt=await DB.prepare("SELECT COUNT(*) as c FROM generations WHERE user_id=? AND created_at >= date('now')").bind(user.id).first(); if(cnt && cnt.c>=10) return j({error:"You have already created 10 listings today. Please come back tomorrow."},429); }catch(e){} } const out=makeListing(b); if(user){ await DB.prepare("UPDATE users SET credits=credits-1 WHERE id=?").bind(user.id).run(); await DB.prepare("INSERT INTO generations(user_id,title,description,created_at) VALUES(?,?,?,datetime('now'))").bind(user.id,(b.address||"Beautiful Home")+" — "+(b.price||""),out.main).run(); } return j({out, creditsLeft: user? credits-1 : 2}); }
-  if(url.pathname==="/api/my"){ const user=await getUser(); if(!user) return j({items:[]}); const r=await DB.prepare("SELECT * FROM generations WHERE user_id=? ORDER BY created_at DESC LIMIT 20").bind(user.id).all(); return j({items:r.results}); }
-  }catch(e){ return j({error:"Server error: "+e.message},500); }
-  if(url.pathname==="/sitemap.xml"){ const sm=`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${url.origin}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url></urlset>`; return new Response(sm,{headers:{"Content-Type":"application/xml"}}); }
-  if(url.pathname==="/robots.txt"){ return new Response("User-agent: *\nAllow: /\nSitemap: "+url.origin+"/sitemap.xml",{headers:{"Content-Type":"text/plain"}}); }
-  return new Response(HTML,{headers:{"Content-Type":"text/html; charset=utf-8"}});
+   }
+
+   if(path==="/api/generate" && POST){
+    const raw=await readJson(req); if(!raw) return j({error:"Invalid request"},400);
+    const b=cleanListingInput(raw);
+    const user=await getUser();
+    let creditsLeft;
+    if(user){
+     const cnt=await DB.prepare("SELECT COUNT(*) as c FROM generations WHERE user_id=? AND created_at >= date('now')").bind(user.id).first();
+     if(cnt && cnt.c>=10) return j({error:"You have already created 10 listings today. Please come back tomorrow."},429);
+     // atomic: two parallel requests can never spend the same credit
+     const r=await DB.prepare("UPDATE users SET credits=credits-1 WHERE id=? AND credits>0").bind(user.id).run();
+     if(!r.meta || r.meta.changes!==1) return j({error:"No credits left"},402);
+     creditsLeft=user.credits-1;
+    } else {
+     await DB.prepare("INSERT OR IGNORE INTO anon_usage(ip,c) VALUES(?,0)").bind(ip).run();
+     const r=await DB.prepare("UPDATE anon_usage SET c=c+1 WHERE ip=? AND c<3").bind(ip).run();
+     if(!r.meta || r.meta.changes!==1) return j({error:"No free listings left. Please register to continue."},402);
+     const a=await DB.prepare("SELECT c FROM anon_usage WHERE ip=?").bind(ip).first(); creditsLeft=3-(a?a.c:3);
+    }
+    const out=makeListing(b);
+    if(user){ await DB.prepare("INSERT INTO generations(user_id,title,description,created_at) VALUES(?,?,?,datetime('now'))").bind(user.id,(b.address||"Beautiful Home")+" — "+(b.price||""),out.main).run(); }
+    return j({out, creditsLeft});
+   }
+
+   if(path==="/api/my"){ const user=await getUser(); if(!user) return j({items:[]}); const r=await DB.prepare("SELECT id,title,description,created_at FROM generations WHERE user_id=? ORDER BY created_at DESC LIMIT 20").bind(user.id).all(); return j({items:r.results}); }
+
+   return j({error:"Not found"},404);
+  }catch(e){ console.error(e); return j({error:"Something went wrong. Please try again."},500); }
  }
 };
-function j(o,s=200,h={}){ if(s && typeof s==='object'){ h=s.headers||s; s=200; } if(h && h.headers) h=h.headers; if(!s || s<200 || s>599) s=200; return new Response(JSON.stringify(o),{status:s,headers:{"Content-Type":"application/json",...h}}); }
-async function sha(t){ const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join(""); }
-async function ensureResetTable(DB){ await DB.prepare("CREATE TABLE IF NOT EXISTS password_resets(token_hash TEXT PRIMARY KEY, user_id INTEGER, expires_at INTEGER, used INTEGER DEFAULT 0, created_at INTEGER)").run(); }
+
+// ---------- helpers ----------
+function j(o,status=200,extra={}){ return new Response(JSON.stringify(o),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store",...SEC_HEADERS,...extra}}); }
+async function readJson(req){ try{ const len=Number(req.headers.get("content-length")||0); if(len>MAX_BODY) return null; const t=await req.text(); if(t.length>MAX_BODY) return null; const o=JSON.parse(t); return (o && typeof o==="object" && !Array.isArray(o)) ? o : null; }catch(e){ return null; } }
+function sessionCookie(tok){ return "session="+tok+"; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age="+(SESSION_DAYS*86400); }
+function randomHex(n){ return [...crypto.getRandomValues(new Uint8Array(n))].map(x=>x.toString(16).padStart(2,"0")).join(""); }
+async function createSession(DB,uid){ const tok=randomHex(32); await DB.prepare("INSERT INTO sessions(token,user_id,created_at) VALUES(?,?,datetime('now'))").bind(await sha(tok),uid).run(); return tok; } // only a hash of the token is stored
+async function sha(t){ const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(String(t))); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join(""); }
+function normEmail(v){ return String(v||"").trim().toLowerCase().slice(0,254); }
+function validEmail(e){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length<=254; }
+function safeEq(a,b){ a=String(a); b=String(b); let d=a.length^b.length; const n=Math.max(a.length,b.length); for(let i=0;i<n;i++) d|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0); return d===0; }
+function iterations(env){ return Math.min(100000,Math.max(10000,Number(env&&env.PBKDF2_ITERATIONS)||100000)); }
+const b64=(u)=>btoa(String.fromCharCode(...u));
+const unb64=(s)=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function pbkdf2(pw,salt,iter){ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveBits"]); return new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt,iterations:iter},key,256)); }
+async function hashPassword(pw,env){ const iter=iterations(env); const salt=crypto.getRandomValues(new Uint8Array(16)); return "pbkdf2$"+iter+"$"+b64(salt)+"$"+b64(await pbkdf2(pw,salt,iter)); }
+async function verifyPassword(pw,stored,env){
+ stored=String(stored||"");
+ if(stored.startsWith("pbkdf2$")){ const p=stored.split("$"); const iter=Number(p[1]); if(p.length!==4 || !(iter>=1000 && iter<=1000000)) return false; try{ return safeEq(b64(await pbkdf2(pw,unb64(p[2]),iter)),p[3]); }catch(e){ return false; } }
+ // legacy accounts (old SHA-256 hash or plain text): accepted once, then upgraded at login
+ return safeEq(await sha(pw),stored) || safeEq(pw,stored);
+}
+async function ensureTables(DB){
+ if(tablesReady) return;
+ await DB.prepare("CREATE TABLE IF NOT EXISTS signup_ips(ip TEXT, email TEXT, created_at TEXT, PRIMARY KEY(ip, email))").run();
+ await DB.prepare("CREATE TABLE IF NOT EXISTS password_resets(token_hash TEXT PRIMARY KEY, user_id INTEGER, expires_at INTEGER, used INTEGER DEFAULT 0, created_at INTEGER)").run();
+ await DB.prepare("CREATE TABLE IF NOT EXISTS login_attempts(key TEXT, ts INTEGER)").run();
+ await DB.prepare("CREATE INDEX IF NOT EXISTS idx_login_attempts ON login_attempts(key, ts)").run();
+ await DB.prepare("CREATE TABLE IF NOT EXISTS anon_usage(ip TEXT PRIMARY KEY, c INTEGER DEFAULT 0)").run();
+ tablesReady=true;
+}
+async function countAttempts(DB,key,windowMs){ const r=await DB.prepare("SELECT COUNT(*) as c FROM login_attempts WHERE key=? AND ts>?").bind(key,Date.now()-windowMs).first(); return r?r.c:0; }
+async function addAttempt(DB,key){ await DB.prepare("INSERT INTO login_attempts(key,ts) VALUES(?,?)").bind(key,Date.now()).run(); }
 async function sendResetEmail(env,to,link){
  try{
   const r=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({from:env.MAIL_FROM,to:[to],subject:"Reset your Ace Listo password",text:"We received a request to reset your Ace Listo password.\n\nOpen this link within 1 hour to choose a new password:\n"+link+"\n\nIf you did not ask for this, you can safely ignore this email. Your password will not change."})});
   return r.ok;
  }catch(e){ return false; }
 }
+function cleanStr(v,max){ return String(v==null?"":v).replace(/[\u0000-\u001f\u007f]/g," ").trim().slice(0,max); }
+function cleanNum(v,def,min,max){ const n=parseInt(v,10); return Number.isFinite(n)?Math.min(max,Math.max(min,n)):def; }
+function cleanListingInput(b){
+ const type=TYPES.includes(b.type)?b.type:"House"; const tone=TONES.includes(b.tone)?b.tone:"Warm & Family"; const length=LENGTHS.includes(b.length)?b.length:"Medium";
+ return { address:cleanStr(b.address,200), price:cleanStr(b.price,40), beds:cleanNum(b.beds,3,0,50), baths:cleanNum(b.baths,2,0,50), sqft:cleanNum(b.sqft,1400,1,1000000), type, tone, length, features:cleanStr(b.features,500) };
+}
+
 function makeListing(b){
- const addr=b.address||"Beautiful Home"; const price=b.price||"$0"; const beds=b.beds||3; const baths=b.baths||2; const sqft=b.sqft||1400; const type=b.type||"House"; const tone=b.tone||"Warm & Family"; const len=b.length||"Medium"; const feat=(b.features||"bright kitchen, spacious living room, quiet neighborhood").split(",").map(s=>s.trim()).filter(Boolean);
+ const addr=b.address||"Beautiful Home"; const price=b.price||"$0"; const beds=b.beds??3; const baths=b.baths??2; const sqft=b.sqft??1400; const type=b.type||"House"; const tone=b.tone||"Warm & Family"; const len=b.length||"Medium"; const feat=(b.features||"bright kitchen, spacious living room, quiet neighborhood").split(",").map(s=>s.trim()).filter(Boolean);
  let base=`Stunning ${beds}-bed ${type.toLowerCase()} in ${addr} — ${price}. ${sqft} sqft, ${beds} beds, ${baths} baths. ${feat.join(", ")}. Perfect for families who want space, light and comfort. Move-in ready, close to schools, parks and shops. Book a tour today!`;
  if(len==="Short") base=`Stunning ${beds}-bed in ${addr} — ${price}. ${sqft} sqft, ${beds} beds, ${baths} baths. ${feat.slice(0,2).join(", ")}. Move-in ready. Book a tour!`;
  if(len==="Long") base+=` Enjoy mornings in the bright kitchen, evenings in the spacious living room, and weekends in the quiet neighborhood. Storage, parking and great schools nearby. This is the home you have been waiting for — schedule your visit now before it is gone!`;
@@ -143,6 +276,7 @@ const HTML=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta nam
 <div class="cookie" id="cookieBar">🍪 We use cookies to improve your experience. <button class="btn" onclick="acceptCookies()">Got it</button></div>
 <script>
 let beds=3,baths=2,currentTpl='classic',photos=[]; const demoImg="https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=1200&q=80";
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 function chg(k,d){ if(k=='beds'){beds=Math.max(0,beds+d);document.getElementById('bedsV').innerText=beds;} else {baths=Math.max(0,baths+d);document.getElementById('bathsV').innerText=baths;} }
 function showStep(n){ [1,2,3,4].forEach(i=>{document.getElementById('step'+i).style.display=i==n?'block':'none';document.getElementById('s'+i).classList.toggle('on',i==n);}); }
 function loadPhotos(inp){ photos=[]; document.getElementById('thumbs').innerHTML=''; document.getElementById('photoMsg').innerText=''; const files=[...inp.files].slice(0,3); if(inp.files.length>3) document.getElementById('photoMsg').innerText='Only the first 3 photos are used.'; files.forEach(f=>{ if(f.size>1024*1024){ document.getElementById('photoMsg').innerText+=' '+f.name+' is too large (over 1 MB).'; return; } const r=new FileReader(); r.onload=e=>{ photos.push(e.target.result); const im=document.createElement('img'); im.src=e.target.result; document.getElementById('thumbs').appendChild(im); if(photos[0]) document.getElementById('siteImg').src=photos[0]; }; r.readAsDataURL(f); }); }
@@ -156,7 +290,7 @@ async function submitReset(){ const np=document.getElementById('newPassReset').v
 async function changePass(){ const oldPassword=document.getElementById('oldPass').value; const newPassword=document.getElementById('newPass').value; if(!oldPassword||!newPassword){ alert('Please fill in both password fields.'); return; } if(newPassword.length<8){ alert('The new password must be at least 8 characters.'); return; } try{ const r=await fetch('/api/change-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({oldPassword,newPassword})}); const d=await r.json(); if(!r.ok){ alert(d.error||'Error'); return; } document.getElementById('oldPass').value=''; document.getElementById('newPass').value=''; alert('Password changed successfully.'); }catch(e){ alert('Connection error: '+e.message); } }
 function checkResetHash(){ if(/reset=[a-f0-9]+/.test(location.hash)){ const c=document.getElementById('resetCard'); c.style.display='block'; c.scrollIntoView(); } }
 function topLoginClick(){ const btn=document.getElementById('topLoginBtn'); if(btn && btn.innerText==='Logout'){ logout(); } else { const a=document.getElementById('auth'); if(a){ a.style.display='block'; a.scrollIntoView(); } } }
-async function loadMe(){ const r=await fetch('/api/me'); const d=await r.json(); if(d.user){ document.getElementById('accountCard').style.display='block'; document.getElementById('auth').style.display='none'; const tb=document.getElementById('topLoginBtn'); if(tb) tb.innerText='Logout'; document.getElementById('topUser').innerText='Logged in: '+d.user.email+' • '+d.user.credits+' credits'; document.getElementById('credits').innerText='Credits left: '+d.user.credits; document.getElementById('credits2').innerText=d.user.credits; document.getElementById('authMsg').innerText='Logged in as '+d.user.email; const m=await fetch('/api/my'); const md=await m.json(); document.getElementById('myList').innerHTML=md.items.map(x=>'<div style="border:1px solid #eee;padding:10px;border-radius:10px;margin-top:8px"><b>'+((x.address||x.title||''))+'</b> — '+((x.listing_text||x.description||'')).slice(0,120)+'</div>').join('')||'No generations yet.'; } else { document.getElementById('accountCard').style.display='none'; const tb2=document.getElementById('topLoginBtn'); if(tb2) tb2.innerText='Login / Register'; const aa=document.getElementById('auth'); if(aa) aa.style.display='block'; document.getElementById('topUser').innerText='Not logged in'; document.getElementById('credits').innerText='Credits left: -'; } }
-async function generate(){ const body={address:document.getElementById('address').value,price:document.getElementById('price').value,beds,baths,sqft:document.getElementById('sqft').value,type:document.getElementById('type').value,tone:document.getElementById('tone').value,length:document.getElementById('length').value,features:document.getElementById('features').value}; const r=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); const d=await r.json(); if(!r.ok){ alert(d.error||'Error'); return; } const o=d.out; document.getElementById('mainOut').innerText=o.main; document.getElementById('vars').innerHTML='<div><b>Variation 1 - Family</b><p>'+o.v1+'</p></div><div><b>Variation 2 - Luxury</b><p>'+o.v2+'</p></div><div><b>Variation 3 - Smart Buy</b><p>'+o.v3+'</p></div>'; document.getElementById('emails').innerHTML='<div>1. '+o.emails[0]+'</div><div>2. '+o.emails[1]+'</div><div>3. '+o.emails[2]+'</div>'; document.getElementById('socialOut').innerText=o.social; document.getElementById('siteTitle').innerText=o.addr+' — '+o.price; document.getElementById('siteDesc').innerText=o.main; document.getElementById('siteAgent').innerText=(document.getElementById('agentName').value||'Agent')+' • '+(document.getElementById('agentPhone').value||''); document.getElementById('flyerOut').innerText=o.main+'\\n\\n'+o.addr+' • '+o.price+' • Contact: '+(document.getElementById('agentName').value||'Agent'); if(photos[0]) document.getElementById('siteImg').src=photos[0]; loadMe(); window.scrollTo({top:document.getElementById('mainOut').offsetTop-100,behavior:'smooth'}); }
+async function loadMe(){ const r=await fetch('/api/me'); const d=await r.json(); if(d.user){ document.getElementById('accountCard').style.display='block'; document.getElementById('auth').style.display='none'; const tb=document.getElementById('topLoginBtn'); if(tb) tb.innerText='Logout'; document.getElementById('topUser').innerText='Logged in: '+d.user.email+' • '+d.user.credits+' credits'; document.getElementById('credits').innerText='Credits left: '+d.user.credits; document.getElementById('credits2').innerText=d.user.credits; document.getElementById('authMsg').innerText='Logged in as '+d.user.email; const m=await fetch('/api/my'); const md=await m.json(); document.getElementById('myList').innerHTML=md.items.map(x=>'<div style="border:1px solid #eee;padding:10px;border-radius:10px;margin-top:8px"><b>'+esc(x.address||x.title||'')+'</b> — '+esc(String(x.listing_text||x.description||'').slice(0,120))+'</div>').join('')||'No generations yet.'; } else { document.getElementById('accountCard').style.display='none'; const tb2=document.getElementById('topLoginBtn'); if(tb2) tb2.innerText='Login / Register'; const aa=document.getElementById('auth'); if(aa) aa.style.display='block'; document.getElementById('topUser').innerText='Not logged in'; document.getElementById('credits').innerText='Credits left: -'; } }
+async function generate(){ const body={address:document.getElementById('address').value,price:document.getElementById('price').value,beds,baths,sqft:document.getElementById('sqft').value,type:document.getElementById('type').value,tone:document.getElementById('tone').value,length:document.getElementById('length').value,features:document.getElementById('features').value}; const r=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); const d=await r.json(); if(!r.ok){ alert(d.error||'Error'); return; } const o=d.out; document.getElementById('mainOut').innerText=o.main; document.getElementById('vars').innerHTML='<div><b>Variation 1 - Family</b><p>'+esc(o.v1)+'</p></div><div><b>Variation 2 - Luxury</b><p>'+esc(o.v2)+'</p></div><div><b>Variation 3 - Smart Buy</b><p>'+esc(o.v3)+'</p></div>'; document.getElementById('emails').innerHTML='<div>1. '+esc(o.emails[0])+'</div><div>2. '+esc(o.emails[1])+'</div><div>3. '+esc(o.emails[2])+'</div>'; document.getElementById('socialOut').innerText=o.social; document.getElementById('siteTitle').innerText=o.addr+' — '+o.price; document.getElementById('siteDesc').innerText=o.main; document.getElementById('siteAgent').innerText=(document.getElementById('agentName').value||'Agent')+' • '+(document.getElementById('agentPhone').value||''); document.getElementById('flyerOut').innerText=o.main+'\\n\\n'+o.addr+' • '+o.price+' • Contact: '+(document.getElementById('agentName').value||'Agent'); if(photos[0]) document.getElementById('siteImg').src=photos[0]; loadMe(); window.scrollTo({top:document.getElementById('mainOut').offsetTop-100,behavior:'smooth'}); }
 let lastScroll=0; window.addEventListener('scroll',()=>{ const h=document.getElementById('mainHeader'); if(!h) return; const y=window.scrollY; if(y>120 && y>lastScroll){ h.classList.add('header-hidden'); } else { h.classList.remove('header-hidden'); } lastScroll=y; },{passive:true}); function acceptCookies(){ try{localStorage.setItem('ace_cookies','yes');}catch(e){} document.getElementById('cookieBar').style.display='none'; } try{ if(localStorage.getItem('ace_cookies')==='yes'){ document.getElementById('cookieBar').style.display='none'; } }catch(e){} loadMe(); checkResetHash();
 </script></body></html>`;
