@@ -313,15 +313,21 @@ const HTML=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta nam
  .cookie .btn{width:auto!important;padding:9px 22px!important}
 }
 @media print {
+  @page { margin: 10mm; }
   body { background: #fff !important; }
   header, .hero, .card:not(#create), .steps, #step1, #step2, #step3, #step4, .cookie, button, .tplbtn, .note, #buyerName, #buyerEmail { display: none !important; }
   #create { box-shadow: none !important; margin: 0 !important; padding: 0 !important; }
   #create > h2, #create > p { display: none !important; }
-  .box { border: none !important; background: #fff !important; padding: 8px 0 !important; margin: 0 !important; page-break-inside: avoid; }
-  .box:nth-of-type(1), .box:nth-of-type(2), .box:nth-of-type(3), .box:nth-of-type(4) { display: none !important; }
-  .site { border: 2px solid #0A1A3A !important; }
-  .site img { height: 300px !important; }
+  .box:not(#webPreviewBox):not(#flyerBox) { display: none !important; }
+  #webPreviewBox, #flyerBox { border: none !important; background: #fff !important; padding: 0 !important; margin: 0 !important; }
+  #webPreviewBox > h3, #flyerBox > h3 { display: none !important; }
+  #webPreviewBox #siteDesc { display: none !important; }
+  .site { border: 2px solid #0A1A3A !important; border-radius: 12px 12px 0 0 !important; border-bottom: none !important; }
+  .site-gallery, .site-gallery .main-pic, .site-side { height: 220px !important; }
+  .site-side img { height: 107px !important; }
+  #flyerBox { border: 2px solid #0A1A3A !important; border-top: none !important; border-radius: 0 0 12px 12px !important; padding: 0 16px 16px 16px !important; }
 }
+
 </style></head><body>
 <header id="mainHeader"><div class="logo" onclick="window.scrollTo({top:0,behavior:'smooth'})" style="display:inline-flex;align-items:center;gap:10px;cursor:pointer;">
   <svg width="32" height="40" viewBox="0 0 36 44" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -349,7 +355,7 @@ const HTML=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta nam
 <div class="box"><h3>✨ 3 Variations - Pick your favorite</h3><div id="vars"><p>Generate to see 3 variations.</p></div></div>
 <div class="box"><h3>📧 3 Email Subject Lines</h3><div id="emails"><p>Generate to see email subjects.</p></div></div>
 <div class="box"><h3>📱 Social Media</h3><p id="socialOut">Social caption will appear here after you Generate.</p><button class="btn2" onclick="copyTxt('socialOut')">Copy Social</button></div>
-<div class="box"><h3>🌐 Property Website - Preview</h3><div><button class="tplbtn on" onclick="setTpl('classic',this)">Classic</button> <button class="tplbtn" onclick="setTpl('luxe',this)">Luxe Editorial</button> <button class="tplbtn" onclick="setTpl('sanctuary',this)">Sanctuary</button> <button class="tplbtn" onclick="setTpl('horizon',this)">Horizon</button></div><br><div class="site" id="sitePrev"><div class="site-gallery"><img id="siteImg" class="main-pic" alt="Main property photo"><div class="site-side"><img id="siteImg2" alt="Interior living room"><img id="siteImg3" alt="Modern kitchen"></div></div><div style="padding:16px"><h2 id="siteTitle">Your property website will appear here.</h2><p id="siteDesc">Generate to see preview.</p><div style="display:flex;gap:14px;flex-wrap:wrap"><div style="flex:1"><b>LISTED BY</b><br><span id="siteAgent">Agent</span></div><div style="flex:1"><b>I am interested</b><br><input id="buyerName" placeholder="Your name"><input id="buyerEmail" placeholder="Your email" style="margin-top:6px"><button class="btn" style="margin-top:6px" onclick="alert('Thank you! The agent will contact you.')">Send Interest</button></div></div></div></div></div>
+<div class="box" id="webPreviewBox"><h3>🌐 Property Website - Preview</h3><div><button class="tplbtn on" onclick="setTpl('classic',this)">Classic</button> <button class="tplbtn" onclick="setTpl('luxe',this)">Luxe Editorial</button> <button class="tplbtn" onclick="setTpl('sanctuary',this)">Sanctuary</button> <button class="tplbtn" onclick="setTpl('horizon',this)">Horizon</button></div><br><div class="site" id="sitePrev"><div class="site-gallery"><img id="siteImg" class="main-pic" alt="Main property photo"><div class="site-side"><img id="siteImg2" alt="Interior living room"><img id="siteImg3" alt="Modern kitchen"></div></div><div style="padding:16px"><h2 id="siteTitle">Your property website will appear here.</h2><p id="siteDesc">Generate to see preview.</p><div style="display:flex;gap:14px;flex-wrap:wrap"><div style="flex:1"><b>LISTED BY</b><br><span id="siteAgent">Agent</span></div><div style="flex:1"><b>I am interested</b><br><input id="buyerName" placeholder="Your name"><input id="buyerEmail" placeholder="Your email" style="margin-top:6px"><button class="btn" style="margin-top:6px" onclick="alert('Thank you! The agent will contact you.')">Send Interest</button></div></div></div></div></div>
 <div class="box" id="flyerBox"><h3>🖨 Print-Ready PDF Flyer &amp; QR Code</h3><div style="display:flex;gap:18px;align-items:center;justify-content:space-between;flex-wrap:wrap"><div style="flex:1;min-width:220px"><p id="flyerOut">Flyer text will appear here after you Generate.</p></div><div style="text-align:center;background:#fff;padding:10px;border:2px solid #0A1A3A;border-radius:12px"><img id="qrImg" alt="Property QR Code" style="width:120px;height:120px;display:block"><span style="font-size:11px;font-weight:800;color:#0A1A3A;display:block;margin-top:4px">Scan for Info</span></div></div><br><button class="btn" onclick="window.print()">Print / Save as PDF</button></div></div>
 <div class="card" id="my"><h2>📂 My Generations - Saved securely on server</h2><p>See them from any phone after you log in.</p><div id="myList">Log in to see your saved generations.</div></div>
 <div class="card" id="accountCard" style="display:none"><h2>🔒 Change password</h2><div class="grid"><div><label>Current password</label><input id="oldPass" type="password" placeholder="Current password"></div><div><label>New password (min. 8 characters)</label><input id="newPass" type="password" placeholder="New password"></div></div><br><button class="btn" onclick="changePass()">Change password</button></div>
