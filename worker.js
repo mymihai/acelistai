@@ -165,9 +165,18 @@ export default {
    }
 
    if(path==="/api/my"){ const user=await getUser(); if(!user) return j({items:[]}); const r=await DB.prepare("SELECT id,title,description,created_at FROM generations WHERE user_id=? ORDER BY created_at DESC LIMIT 20").bind(user.id).all(); return j({items:r.results}); }
-
+   if(path==="/api/waitlist" && POST){
+    const b=await readJson(req); if(!b) return j({error:"Invalid request"},400);
+    const plan=["starter","pro","business"].includes(b.plan)?b.plan:"pro";
+    const user=await getUser();
+    const email=user ? user.email : normEmail(b.email);
+    if(!email || !validEmail(email)) return j({error:"Please enter a valid email address."},400);
+    await DB.prepare("INSERT INTO waitlist(email,plan,created_at) VALUES(?,?,datetime('now'))").bind(email,plan).run();
+    return j({ok:true});
+   }
    return j({error:"Not found"},404);
-  }catch(e){ console.error(e); return j({error:"Something went wrong. Please try again."},500); }
+  }
+  catch(e){ console.error(e); return j({error:"Something went wrong. Please try again."},500); }
  }
 };
 
@@ -199,6 +208,7 @@ async function ensureTables(DB){
  await DB.prepare("CREATE TABLE IF NOT EXISTS login_attempts(key TEXT, ts INTEGER)").run();
  await DB.prepare("CREATE INDEX IF NOT EXISTS idx_login_attempts ON login_attempts(key, ts)").run();
  await DB.prepare("CREATE TABLE IF NOT EXISTS anon_usage(ip TEXT PRIMARY KEY, c INTEGER DEFAULT 0)").run();
+ await DB.prepare("CREATE TABLE IF NOT EXISTS waitlist(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT, plan TEXT, created_at TEXT)").run();
  tablesReady=true;
 }
 async function countAttempts(DB,key,windowMs){ const r=await DB.prepare("SELECT COUNT(*) as c FROM login_attempts WHERE key=? AND ts>?").bind(key,Date.now()-windowMs).first(); return r?r.c:0; }
@@ -419,5 +429,21 @@ const d1=document.getElementById('siteImg'), d2=document.getElementById('siteImg
 if(d1) d1.src = atob('aHR0cHM6Ly9pbWFnZXMudW5zcGxhc2guY29tL3Bob3RvLTE1Njg2MDUxMTQ5NjctODEzMGYzYTM2OTk0P3c9MTIwMCZxPTgw');
 if(d2) d2.src = atob('aHR0cHM6Ly9pbWFnZXMudW5zcGxhc2guY29tL3Bob3RvLTE2MDA1OTY1NDI4MTUtZmZhZDRjMTUzOWE5P3c9ODAwJnE9ODA=');
 if(d3) d3.src = atob('aHR0cHM6Ly9pbWFnZXMudW5zcGxhc2guY29tL3Bob3RvLTE1NTY5MTEyMjAtYmZmMzFjODEyZGJhP3c9ODAwJnE9ODA=');
+async function joinWaitlist(plan){
+  const labels={starter:'Starter ($5/mo)',pro:'Pro ($12/mo)',business:'Business ($39/mo)'};
+  let email='';
+  const topTxt=document.getElementById('topUser').innerText;
+  if(!topTxt.startsWith('Logged in:')){
+    email=prompt('Enter your email to get instant access + 50% launch discount for '+labels[plan]+':')||'';
+    if(!email.trim()) return;
+  }
+  try{
+    const r=await fetch('/api/waitlist',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({plan,email})});
+    const d=await r.json();
+    if(!r.ok){ alert(d.error||'Error'); return; }
+    alert('🎉 You are on the priority list for '+labels[plan]+'! We will email you shortly with your upgrade link.');
+  }catch(e){ alert('Connection error: '+e.message); }
+}
+
 loadMe(); checkResetHash();
 </script></body></html>`;
