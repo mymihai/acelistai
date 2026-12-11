@@ -174,28 +174,40 @@ export default {
     await DB.prepare("INSERT INTO waitlist(email,plan,created_at) VALUES(?,?,datetime('now'))").bind(email,plan).run();
     return j({ok:true});
    }
-      if(path==="/api/stripe-webhook" && POST){
+   if(path==="/api/stripe-webhook" && POST){
+    // Stripe calls this after a payment. Without the signing secret anyone could fake a payment, so unsigned requests are refused.
+    if(!env.STRIPE_WEBHOOK_SECRET) return j({error:"Stripe webhook is not configured"},503);
     const rawBody=await req.text();
+    if(rawBody.length>500000) return j({error:"Payload too large"},413);
     const sig=req.headers.get("stripe-signature")||"";
-    if(env.STRIPE_WEBHOOK_SECRET){
-      const parts=Object.fromEntries(sig.split(",").map(p=>p.split("=")));
-      if(!parts.t || !parts.v1) return j({error:"Invalid signature"},400);
-      const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(env.STRIPE_WEBHOOK_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
-      const mac=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(parts.t+"."+rawBody));
-      const expected=[...new Uint8Array(mac)].map(b=>b.toString(16).padStart(2,"0")).join("");
-      if(expected!==parts.v1) return j({error:"Bad signature"},400);
-    }
-    const ev=JSON.parse(rawBody);
-    if(ev.type==="checkout.session.completed" || ev.type==="invoice.paid"){
-      const obj=ev.data.object;
-      const email=normEmail(obj.customer_details?.email || obj.customer_email || "");
-      const amt=Number(obj.amount_total || obj.amount_paid || 0);
-      let addCredits=0, planName="starter";
-      if(amt>=3500){ addCredits=200; planName="business"; }
-      else if(amt>=1000){ addCredits=50; planName="pro"; }
-      else if(amt>=400){ addCredits=10; planName="starter"; }
-      if(email && addCredits>0){
-        await DB.prepare("UPDATE users SET credits=credits+?, plan=? WHERE email=?").bind(addCredits,planName,email).run();
+    let t="", v1=[];
+    for(const part of sig.split(",")){ const i=part.indexOf("="); if(i<1) continue; const k=part.slice(0,i).trim(), v=part.slice(i+1).trim(); if(k==="t") t=v; else if(k==="v1") v1.push(v); }
+    const ts=Number(t);
+    if(!ts || !v1.length || Math.abs(Date.now()/1000-ts)>300) return j({error:"Invalid signature"},400); // also blocks replays of old requests
+    const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(env.STRIPE_WEBHOOK_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+    const mac=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(t+"."+rawBody));
+    const expected=[...new Uint8Array(mac)].map(x=>x.toString(16).padStart(2,"0")).join("");
+    if(!v1.some(v=>safeEq(expected,v))) return j({error:"Bad signature"},400);
+    let ev; try{ ev=JSON.parse(rawBody); }catch(e){ return j({error:"Invalid payload"},400); }
+    const obj=ev && ev.data && ev.data.object;
+    // A new subscription sends BOTH checkout.session.completed and invoice.paid: credit only once (invoice.paid for subscriptions, checkout for one-time payments)
+    const isInvoice = ev && ev.type==="invoice.paid";
+    const isOneTime = ev && ev.type==="checkout.session.completed" && obj && obj.mode!=="subscription";
+    if(obj && ev.id && (isInvoice || isOneTime)){
+      // every Stripe event is processed only once, even if Stripe retries it
+      const seen=await DB.prepare("INSERT OR IGNORE INTO stripe_events(id,created_at) VALUES(?,datetime('now'))").bind(String(ev.id)).run();
+      if(seen.meta && seen.meta.changes===1){
+        try{
+          const email=normEmail((obj.customer_details && obj.customer_details.email) || obj.customer_email || "");
+          const amt=Number(obj.amount_total || obj.amount_paid || 0);
+          let addCredits=0, planName="starter";
+          if(amt>=3500){ addCredits=200; planName="business"; }
+          else if(amt>=1000){ addCredits=50; planName="pro"; }
+          else if(amt>=400){ addCredits=10; planName="starter"; }
+          if(email && addCredits>0){
+            await DB.prepare("UPDATE users SET credits=credits+?, plan=? WHERE lower(email)=?").bind(addCredits,planName,email).run();
+          }
+        }catch(e){ await DB.prepare("DELETE FROM stripe_events WHERE id=?").bind(String(ev.id)).run(); throw e; } // let Stripe retry
       }
     }
     return j({received:true});
@@ -235,6 +247,7 @@ async function ensureTables(DB){
  await DB.prepare("CREATE TABLE IF NOT EXISTS login_attempts(key TEXT, ts INTEGER)").run();
  await DB.prepare("CREATE INDEX IF NOT EXISTS idx_login_attempts ON login_attempts(key, ts)").run();
  await DB.prepare("CREATE TABLE IF NOT EXISTS anon_usage(ip TEXT PRIMARY KEY, c INTEGER DEFAULT 0)").run();
+ await DB.prepare("CREATE TABLE IF NOT EXISTS stripe_events(id TEXT PRIMARY KEY, created_at TEXT)").run();
  await DB.prepare("CREATE TABLE IF NOT EXISTS waitlist(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT, plan TEXT, created_at TEXT)").run();
  tablesReady=true;
 }
@@ -256,9 +269,9 @@ function cleanListingInput(b){
 async function makeListing(b, env) {
   const addr = b.address || "Beautiful Home";
   const price = b.price || "$0";
-  const beds = b.beds || 3;
-  const baths = b.baths || 2;
-  const sqft = b.sqft || 1400;
+  const beds = b.beds ?? 3;
+  const baths = b.baths ?? 2;
+  const sqft = b.sqft ?? 1400;
   const type = b.type || "House";
   const tone = b.tone || "Warm & Family";
   const len = b.length || "Medium";
@@ -311,7 +324,7 @@ Write ONLY the listing description text, with no title, no intro, and no quotes.
   let base = `Stunning ${beds}-bed ${type.toLowerCase()} in ${addr} — ${price}. ${sqft} sq ft, ${beds} beds, ${baths} baths. ${feat.join(", ")}. Perfect for buyers seeking space, natural light, and comfort. Move-in ready, close to schools, parks, and shops. Schedule a tour today!`;
   if (len === "Short") base = `Stunning ${beds}-bed in ${addr} — ${price}. ${sqft} sq ft, ${beds} beds, ${baths} baths. ${feat.slice(0, 2).join(", ")}. Move-in ready — book a tour!`;
   if (len === "Long") base += ` Enjoy mornings in the bright kitchen, evenings in the spacious living room, and weekends in a quiet, welcoming neighborhood. Ample storage, parking, and top-rated schools nearby. Schedule your private showing before it's gone!`;
-  base += aiErr;
+  if (aiErr) console.warn("AI fallback used:" + aiErr); // logged for you, never shown to customers
 
   const v1 = `✨ FAMILY DREAM: ${base}`;
   const v2 = `🏡 LUXURY LIVING: Discover this elegant ${beds}-bed home in ${addr}. ${price} for ${sqft} sq ft of timeless style, comfort, and light. ${feat.join(", ")}. A rare opportunity — schedule your private tour.`;
@@ -424,7 +437,7 @@ async function submitReset(){ const np=document.getElementById('newPassReset').v
 async function changePass(){ const oldPassword=document.getElementById('oldPass').value; const newPassword=document.getElementById('newPass').value; if(!oldPassword||!newPassword){ alert('Please fill in both password fields.'); return; } if(newPassword.length<8){ alert('The new password must be at least 8 characters.'); return; } try{ const r=await fetch('/api/change-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({oldPassword,newPassword})}); const d=await r.json(); if(!r.ok){ alert(d.error||'Error'); return; } document.getElementById('oldPass').value=''; document.getElementById('newPass').value=''; alert('Password changed successfully.'); }catch(e){ alert('Connection error: '+e.message); } }
 function checkResetHash(){ if(/reset=[a-f0-9]+/.test(location.hash)){ const c=document.getElementById('resetCard'); c.style.display='block'; c.scrollIntoView(); } }
 function topLoginClick(){ const btn=document.getElementById('topLoginBtn'); if(btn && btn.innerText==='Logout'){ logout(); } else { const a=document.getElementById('auth'); if(a){ a.style.display='block'; a.scrollIntoView(); } } }
-async function loadMe(){ const r=await fetch('/api/me'); const d=await r.json(); if(d.user){ document.getElementById('accountCard').style.display='none'; document.getElementById('auth').style.display='none'; const tb=document.getElementById('topLoginBtn'); if(tb) tb.innerText='Logout'; document.getElementById('topUser').innerText='Logged in: '+d.user.email+' • '+d.user.credits+' credits'; document.getElementById('credits').innerText='Credits left: '+d.user.credits; document.getElementById('credits2').innerText=d.user.credits; document.getElementById('authMsg').innerText='Logged in as '+d.user.email; const m=await fetch('/api/my'); const md=await m.json(); document.getElementById('myList').innerHTML=md.items.map(x=>'<div style="border:1px solid #eee;padding:10px;border-radius:10px;margin-top:8px"><b>'+esc(x.address||x.title||'')+'</b> — '+esc(String(x.listing_text||x.description||'').slice(0,120))+'</div>').join('')||'No generations yet.'; } else { document.getElementById('accountCard').style.display='none'; const tb2=document.getElementById('topLoginBtn'); if(tb2) tb2.innerText='Login / Register'; const aa=document.getElementById('auth'); if(aa) aa.style.display='block'; document.getElementById('topUser').innerText='Not logged in'; document.getElementById('credits').innerText='Credits left: -'; } }
+async function loadMe(){ const r=await fetch('/api/me'); const d=await r.json(); if(d.user){ document.getElementById('accountCard').style.display='block'; document.getElementById('auth').style.display='none'; const tb=document.getElementById('topLoginBtn'); if(tb) tb.innerText='Logout'; document.getElementById('topUser').innerText='Logged in: '+d.user.email+' • '+d.user.credits+' credits'; document.getElementById('credits').innerText='Credits left: '+d.user.credits; document.getElementById('credits2').innerText=d.user.credits; document.getElementById('authMsg').innerText='Logged in as '+d.user.email; const m=await fetch('/api/my'); const md=await m.json(); document.getElementById('myList').innerHTML=md.items.map(x=>'<div style="border:1px solid #eee;padding:10px;border-radius:10px;margin-top:8px"><b>'+esc(x.address||x.title||'')+'</b> — '+esc(String(x.listing_text||x.description||'').slice(0,120))+'</div>').join('')||'No generations yet.'; } else { document.getElementById('accountCard').style.display='none'; const tb2=document.getElementById('topLoginBtn'); if(tb2) tb2.innerText='Login / Register'; const aa=document.getElementById('auth'); if(aa) aa.style.display='block'; document.getElementById('topUser').innerText='Not logged in'; document.getElementById('credits').innerText='Credits left: -'; } }
 async function generate(){
   const body={address:document.getElementById('address').value,price:document.getElementById('price').value,beds,baths,sqft:document.getElementById('sqft').value,type:document.getElementById('type').value,tone:document.getElementById('tone').value,length:document.getElementById('length').value,features:document.getElementById('features').value};
   const r=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
