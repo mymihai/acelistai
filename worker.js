@@ -174,6 +174,33 @@ export default {
     await DB.prepare("INSERT INTO waitlist(email,plan,created_at) VALUES(?,?,datetime('now'))").bind(email,plan).run();
     return j({ok:true});
    }
+      if(path==="/api/stripe-webhook" && POST){
+    const rawBody=await req.text();
+    const sig=req.headers.get("stripe-signature")||"";
+    if(env.STRIPE_WEBHOOK_SECRET){
+      const parts=Object.fromEntries(sig.split(",").map(p=>p.split("=")));
+      if(!parts.t || !parts.v1) return j({error:"Invalid signature"},400);
+      const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(env.STRIPE_WEBHOOK_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+      const mac=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(parts.t+"."+rawBody));
+      const expected=[...new Uint8Array(mac)].map(b=>b.toString(16).padStart(2,"0")).join("");
+      if(expected!==parts.v1) return j({error:"Bad signature"},400);
+    }
+    const ev=JSON.parse(rawBody);
+    if(ev.type==="checkout.session.completed" || ev.type==="invoice.paid"){
+      const obj=ev.data.object;
+      const email=normEmail(obj.customer_details?.email || obj.customer_email || "");
+      const amt=Number(obj.amount_total || obj.amount_paid || 0);
+      let addCredits=0, planName="starter";
+      if(amt>=3500){ addCredits=200; planName="business"; }
+      else if(amt>=1000){ addCredits=50; planName="pro"; }
+      else if(amt>=400){ addCredits=10; planName="starter"; }
+      if(email && addCredits>0){
+        await DB.prepare("UPDATE users SET credits=credits+?, plan=? WHERE email=?").bind(addCredits,planName,email).run();
+      }
+    }
+    return j({received:true});
+   }
+
    return j({error:"Not found"},404);
   }
   catch(e){ console.error(e); return j({error:"Something went wrong. Please try again."},500); }
@@ -373,7 +400,7 @@ const HTML=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta nam
 <div class="box" id="flyerBox"><h3>🖨 Print-Ready PDF Flyer &amp; QR Code</h3><div style="display:flex;gap:18px;align-items:center;justify-content:space-between;flex-wrap:wrap"><div style="flex:1;min-width:220px"><p id="flyerOut">Flyer text will appear here after you Generate.</p></div><div style="text-align:center;background:#fff;padding:10px;border:2px solid #0A1A3A;border-radius:12px"><img id="qrImg" alt="Property QR Code" style="width:120px;height:120px;display:block"><span style="font-size:11px;font-weight:800;color:#0A1A3A;display:block;margin-top:4px">Scan for Info</span></div></div><br><button class="btn" onclick="window.print()">Print / Save as PDF</button></div></div>
 <div class="card" id="my"><h2>📂 My Generations - Saved securely on server</h2><p>See them from any phone after you log in.</p><div id="myList">Log in to see your saved generations.</div></div>
 <div class="card" id="accountCard" style="display:none"><h2>🔒 Change password</h2><div class="grid"><div><label>Current password</label><input id="oldPass" type="password" placeholder="Current password"></div><div><label>New password (min. 8 characters)</label><input id="newPass" type="password" placeholder="New password"></div></div><br><button class="btn" onclick="changePass()">Change password</button></div>
-<div class="card" id="pricing"><h2>💰 Pricing - USD</h2><p>Start free with 3 listings. When you run out, pick a plan.</p><div class="price"><div class="plan"><h3>Free</h3><h2>$0</h2><p>3 total, one time<br>0 images</p></div><div class="plan"><h3>Starter</h3><h2>$5 / month</h2><p>10 texts + 3 images</p></div><div class="plan pop"><span class="badge">MOST POPULAR</span><h3>Pro</h3><h2>$12 / month</h2><p>50 texts + 10 images<br>Max 10 / day</p></div><div class="plan"><h3>Business</h3><h2>$39 / month</h2><p>200 texts + 50 images</p></div></div><p style="font-size:13px;color:#666">30-day money-back if you used fewer than 10 credits.</p></div>
+<div class="card" id="pricing"><h2>💰 Pricing - USD</h2><p>Start free with 3 listings. Need more? Pick a plan below.</p><div class="price"><div class="plan"><h3>Free</h3><h2>$0</h2><p>3 AI listings, one time<br>PDF Flyers &amp; QR Codes</p><br><button class="btn2" onclick="document.getElementById('create').scrollIntoView({behavior:'smooth'})">Start Free</button></div><div class="plan"><h3>Starter</h3><h2>$5 / month</h2><p>10 AI listings / month<br>PDF Flyers &amp; QR Codes</p><br><button class="btn" onclick="buyPlan('starter')">Get Starter</button></div><div class="plan pop"><span class="badge">MOST POPULAR</span><h3>Pro</h3><h2>$12 / month</h2><p>50 AI listings / month<br>Unlimited Flyers &amp; QR Codes</p><br><button class="btn" onclick="buyPlan('pro')">Get Pro</button></div><div class="plan"><h3>Business</h3><h2>$39 / month</h2><p>200 AI listings / month<br>Priority AI + Agency Flyers</p><br><button class="btn" onclick="buyPlan('business')">Get Business</button></div></div><p style="font-size:13px;color:#666">30-day money-back guarantee if you used fewer than 10 credits.</p></div>
 <div class="card" style="text-align:center;padding:18px"><h2 style="margin:6px">Your first 3 listings are on us.</h2><button class="btn" style="max-width:300px" onclick="document.getElementById('create').scrollIntoView()">Start Free →</button></div>
 <div class="cookie" id="cookieBar">🍪 We use cookies to improve your experience. <button class="btn" onclick="acceptCookies()">Got it</button></div>
 <script>
@@ -429,11 +456,22 @@ const d1=document.getElementById('siteImg'), d2=document.getElementById('siteImg
 if(d1) d1.src = atob('aHR0cHM6Ly9pbWFnZXMudW5zcGxhc2guY29tL3Bob3RvLTE1Njg2MDUxMTQ5NjctODEzMGYzYTM2OTk0P3c9MTIwMCZxPTgw');
 if(d2) d2.src = atob('aHR0cHM6Ly9pbWFnZXMudW5zcGxhc2guY29tL3Bob3RvLTE2MDA1OTY1NDI4MTUtZmZhZDRjMTUzOWE5P3c9ODAwJnE9ODA=');
 if(d3) d3.src = atob('aHR0cHM6Ly9pbWFnZXMudW5zcGxhc2guY29tL3Bob3RvLTE1NTY5MTEyMjAtYmZmMzFjODEyZGJhP3c9ODAwJnE9ODA=');
-async function joinWaitlist(plan){
+const STRIPE_LINKS = {
+  starter: atob('aHR0cHM6Ly9idXkuc3RyaXBlLmNvbS90ZXN0X2FGYWRSYjhPbDRrZGVkdzBuUTRzRTAw'),
+  pro: atob('aHR0cHM6Ly9idXkuc3RyaXBlLmNvbS90ZXN0XzI4RTE0cGZjSmFJQjRDVzNBMjRzRTAx'),
+  business: atob('aHR0cHM6Ly9idXkuc3RyaXBlLmNvbS90ZXN0X2VWcWFFWmMwWGcyVmdsRWM2eTRzRTAy')
+};
+async function buyPlan(plan){
   const labels={starter:'Starter ($5/mo)',pro:'Pro ($12/mo)',business:'Business ($39/mo)'};
-  let email='';
   const topTxt=document.getElementById('topUser').innerText;
-  if(!topTxt.startsWith('Logged in:')){
+  const loggedEmail=topTxt.startsWith('Logged in:') ? topTxt.replace('Logged in: ','').split(' • ')[0].trim() : '';
+  if(location.search.includes('testpay=1')){
+    if(!loggedEmail){ alert('Please log in first to test Stripe payment!'); document.getElementById('auth').scrollIntoView({behavior:'smooth'}); return; }
+    location.href = STRIPE_LINKS[plan] + '?prefilled_email=' + encodeURIComponent(loggedEmail);
+    return;
+  }
+  let email=loggedEmail;
+  if(!email){
     email=prompt('Enter your email to get instant access + 50% launch discount for '+labels[plan]+':')||'';
     if(!email.trim()) return;
   }
@@ -444,6 +482,9 @@ async function joinWaitlist(plan){
     alert('🎉 You are on the priority list for '+labels[plan]+'! We will email you shortly with your upgrade link.');
   }catch(e){ alert('Connection error: '+e.message); }
 }
-
+if(location.search.includes('paid=')){
+  alert('✅ Payment received! Your credits have been added to your account.');
+  history.replaceState(null,'',location.pathname);
+}
 loadMe(); checkResetHash();
 </script></body></html>`;
