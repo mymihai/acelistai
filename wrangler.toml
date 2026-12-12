@@ -13,3 +13,7 @@ binding = "AI"
 [vars]
 MAIL_FROM = "AceListo <noreply@acelisto.com>"
 SITE_URL = "https://acelisto.com"
+
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "acelisto-photos"
