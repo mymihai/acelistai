@@ -168,11 +168,42 @@ export default {
      const a=await DB.prepare("SELECT c FROM anon_usage WHERE ip=?").bind(ip).first(); creditsLeft=3-(a?a.c:3);
     }
     const out=await makeListing(b, env);
-    if(user){ await DB.prepare("INSERT INTO generations(user_id,title,description,created_at) VALUES(?,?,?,datetime('now'))").bind(user.id,(b.address||"Beautiful Home")+" — "+(b.price||""),out.main).run(); }
+    if(user){ const ins=await DB.prepare("INSERT INTO generations(user_id,title,description,created_at) VALUES(?,?,?,datetime('now'))").bind(user.id,(b.address||"Beautiful Home")+" — "+(b.price||""),out.main).run();
+     const keys=Array.isArray(raw.photo_keys)?raw.photo_keys.filter(k=>typeof k==="string"&&k.startsWith("u"+user.id+"/")).slice(0,3):[];
+     for(const k of keys){ try{ await DB.prepare("INSERT INTO listing_photos(generation_id,user_id,r2_key,created_at) VALUES(?,?,?,datetime('now'))").bind(ins.meta.last_row_id,user.id,k).run(); }catch(e){} } }
     return j({out, creditsLeft});
    }
 
-   if(path==="/api/my"){ const user=await getUser(); if(!user) return j({items:[]}); const r=await DB.prepare("SELECT id,title,description,created_at FROM generations WHERE user_id=? ORDER BY created_at DESC LIMIT 20").bind(user.id).all(); return j({items:r.results}); }
+
+   if(path==="/api/photos/upload" && POST){
+    // Photos are saved in R2 (free tier). Login required, max 3 files, max 1 MB each, images only.
+    const user=await getUser(); if(!user) return j({error:"Please log in to save photos."},401);
+    if(!env.PHOTOS) return j({error:"Photo storage is not configured yet."},503);
+    let fd; try{ fd=await req.formData(); }catch(e){ return j({error:"Invalid upload"},400); }
+    const files=fd.getAll("photos").filter(f=>f && typeof f.arrayBuffer==="function");
+    if(!files.length) return j({error:"No photos selected"},400);
+    if(files.length>3) return j({error:"Max 3 photos"},400);
+    const keys=[], urls=[];
+    for(let i=0;i<files.length;i++){
+     const f=files[i];
+     if(!String(f.type||"").startsWith("image/")) return j({error:"Only images are allowed"},400);
+     if(f.size>1024*1024) return j({error:"Each photo must be max 1 MB"},400);
+     const ext=(String(f.name||"").split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,4)||"jpg";
+     const key="u"+user.id+"/"+Date.now()+"-"+crypto.randomUUID().slice(0,8)+"-"+i+"."+ext;
+     await env.PHOTOS.put(key, await f.arrayBuffer(), {httpMetadata:{contentType:f.type||"image/jpeg"}});
+     keys.push(key); urls.push("/api/photos/"+encodeURIComponent(key));
+    }
+    return j({ok:true, keys, urls});
+   }
+   if(path.startsWith("/api/photos/") && req.method==="GET"){
+    if(!env.PHOTOS) return j({error:"Photo storage is not configured yet."},503);
+    const key=decodeURIComponent(path.slice("/api/photos/".length));
+    if(!key || key.includes("..") || !key.startsWith("u")) return j({error:"Not found"},404);
+    const obj=await env.PHOTOS.get(key);
+    if(!obj) return new Response("Not found",{status:404});
+    return new Response(obj.body,{headers:{"Content-Type":obj.httpMetadata&&obj.httpMetadata.contentType||"image/jpeg","Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff",...SEC_HEADERS}});
+   }
+   if(path==="/api/my"){ const user=await getUser(); if(!user) return j({items:[]}); const r=await DB.prepare("SELECT id,title,description,created_at FROM generations WHERE user_id=? ORDER BY created_at DESC LIMIT 20").bind(user.id).all(); const items=r.results||[]; for(const it of items){ try{ const ph=await DB.prepare("SELECT r2_key FROM listing_photos WHERE generation_id=? ORDER BY id ASC").bind(it.id).all(); it.photos=(ph.results||[]).map(x=>"/api/photos/"+encodeURIComponent(x.r2_key)); }catch(e){ it.photos=[]; } } return j({items}); }
    if(path==="/api/waitlist" && POST){
     const b=await readJson(req); if(!b) return j({error:"Invalid request"},400);
     const plan=["starter","pro","business"].includes(b.plan)?b.plan:"pro";
@@ -257,6 +288,8 @@ async function ensureTables(DB){
  await DB.prepare("CREATE TABLE IF NOT EXISTS anon_usage(ip TEXT PRIMARY KEY, c INTEGER DEFAULT 0)").run();
  await DB.prepare("CREATE TABLE IF NOT EXISTS stripe_events(id TEXT PRIMARY KEY, created_at TEXT)").run();
  await DB.prepare("CREATE TABLE IF NOT EXISTS waitlist(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT, plan TEXT, created_at TEXT)").run();
+ await DB.prepare("CREATE TABLE IF NOT EXISTS listing_photos(id INTEGER PRIMARY KEY AUTOINCREMENT, generation_id INTEGER, user_id INTEGER, r2_key TEXT, created_at TEXT)").run();
+ await DB.prepare("CREATE INDEX IF NOT EXISTS idx_listing_photos_gen ON listing_photos(generation_id)").run();
  tablesReady=true;
 }
 async function countAttempts(DB,key,windowMs){ const r=await DB.prepare("SELECT COUNT(*) as c FROM login_attempts WHERE key=? AND ts>?").bind(key,Date.now()-windowMs).first(); return r?r.c:0; }
@@ -412,7 +445,7 @@ const HTML=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta nam
 <div class="steps"><button class="step on" id="s1" onclick="showStep(1)">1 Property Details</button><button class="step" id="s2" onclick="showStep(2)">2 Listing Details</button><button class="step" id="s3" onclick="showStep(3)">3 Photos (Max 3)</button><button class="step" id="s4" onclick="showStep(4)">4 Agent Details</button></div>
 <div id="step1"><br><div class="grid"><div><label for="address">Address / Location (City, State)</label><input id="address" placeholder="123 Main St, Brooklyn, NY"></div><div><label for="price">Price</label><input id="price" placeholder="$875,000"></div><div><label id="lbBeds">Bedrooms</label><div class="plusminus" role="group" aria-labelledby="lbBeds"><button aria-label="Fewer bedrooms" onclick="chg('beds',-1)">-</button><b id="bedsV">3</b><button aria-label="More bedrooms" onclick="chg('beds',1)">+</button></div></div><div><label id="lbBaths">Bathrooms</label><div class="plusminus" role="group" aria-labelledby="lbBaths"><button aria-label="Fewer bathrooms" onclick="chg('baths',-1)">-</button><b id="bathsV">2</b><button aria-label="More bathrooms" onclick="chg('baths',1)">+</button></div></div><div><label for="sqft">Size sqft</label><input id="sqft" value="1400"></div><div><label for="type">Type</label><select id="type"><option>House</option><option>Apartment</option><option>Condo</option><option>Airbnb</option><option>Etsy / Product</option></select></div></div><br><button class="btn" onclick="showStep(2)">Next - Listing Details →</button></div>
 <div id="step2" style="display:none"><br><div class="grid"><div><label for="tone">Tone</label><select id="tone"><option>Warm & Family</option><option>Luxury</option><option>Modern</option><option>Cozy</option></select></div><div><label for="length">Length</label><select id="length"><option>Short</option><option selected>Medium</option><option>Long</option></select></div><div style="grid-column:1/-1"><label for="features">Features (comma separated)</label><input id="features" value="bright kitchen, spacious living room, quiet neighborhood, close to schools"></div></div><br><button class="btn" onclick="showStep(3)">Next - Photos →</button></div>
-<div id="step3" style="display:none"><br><div class="note"><b>📸 Host upload — MAX 3 photos, MAX 1 MB per photo.</b><br>Photos are NOT saved to the database. They are used only for the Website + Flyer preview. If you do not add photos, the demo photo is used.<br><b>Host = the agent / owner</b> — they upload the real photos of the property.</div><br><label for="photos">Choose photos (max 3)</label><input type="file" id="photos" accept="image/*" multiple onchange="loadPhotos(this)"><div class="thumbs" id="thumbs"></div><p id="photoMsg" style="font-size:13px;color:#B45309"></p><br><button class="btn" onclick="showStep(4)">Next - Agent Details →</button></div>
+<div id="step3" style="display:none"><br><div class="note"><b>📸 Host upload — MAX 3 photos, MAX 1 MB per photo.</b><br>Photos are saved securely in R2 and linked to your listing, so they are not lost when you refresh. They are used for the Website + Flyer preview. If you do not add photos, the demo photo is used.<br><b>Host = the agent / owner</b> — they upload the real photos of the property.</div><br><label for="photos">Choose photos (max 3)</label><input type="file" id="photos" accept="image/*" multiple onchange="loadPhotos(this)"><div class="thumbs" id="thumbs"></div><p id="photoMsg" style="font-size:13px;color:#B45309"></p><br><button class="btn" onclick="showStep(4)">Next - Agent Details →</button></div>
 <div id="step4" style="display:none"><br><div class="grid"><div><label for="agentName">Agent Name</label><input id="agentName" placeholder="Mihai"></div><div><label for="agentPhone">Agent Phone</label><input id="agentPhone" placeholder="+1 555 123 4567"></div><div><label for="agentEmail">Agent Email</label><input id="agentEmail" placeholder="agent@email.com"></div><div><label for="agency">Agency</label><input id="agency" placeholder="Ace Listo Realty"></div></div><br><button class="btn" style="font-size:18px;padding:14px 26px" onclick="generate()">✨ Generate Description</button><p style="font-size:13px">Uses 1 credit. You have <span id="credits2">-</span> credits.</p></div>
 <div class="box"><h3>Your Listing:</h3><p id="mainOut">Your description will appear here.</p><button class="btn2" onclick="copyTxt('mainOut')">Copy</button></div>
 <div class="box"><h3>✨ 3 Variations - Pick your favorite</h3><div id="vars"><p>Generate to see 3 variations.</p></div></div>
@@ -429,11 +462,11 @@ const HTML=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta nam
 <div id="legalModal" style="display:none;position:fixed;inset:0;background:rgba(10,26,58,.65);z-index:50;padding:20px;overflow-y:auto" onclick="if(event.target===this)this.style.display='none'"><div style="max-width:680px;margin:40px auto;background:#fff;border-radius:20px;padding:28px;color:#0A1A3A"><div style="display:flex;justify-content:space-between;align-items:center"><h2 id="legalTitle" style="margin:0">Terms of Service</h2><button class="btn2" onclick="document.getElementById('legalModal').style.display='none'">Close ✕</button></div><div id="legalBody" style="margin-top:14px;font-size:14px;line-height:1.6;color:#374151"></div></div></div>
 <div class="cookie" id="cookieBar" role="region" aria-label="Cookie notice">🍪 We use cookies to improve your experience. <button class="btn" onclick="acceptCookies()">Got it</button></div>
 <script>
-let beds=3,baths=2,currentTpl='classic',photos=[]; const demoImg="https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=1200&q=80";
+let beds=3,baths=2,currentTpl='classic',photos=[],photoFiles=[]; const demoImg="https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=1200&q=80";
 function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 function chg(k,d){ if(k=='beds'){beds=Math.max(0,beds+d);document.getElementById('bedsV').innerText=beds;} else {baths=Math.max(0,baths+d);document.getElementById('bathsV').innerText=baths;} }
 function showStep(n){ [1,2,3,4].forEach(i=>{document.getElementById('step'+i).style.display=i==n?'block':'none';document.getElementById('s'+i).classList.toggle('on',i==n);}); }
-function loadPhotos(inp){ photos=[]; document.getElementById('thumbs').innerHTML=''; document.getElementById('photoMsg').innerText=''; const files=[...inp.files].slice(0,3); if(inp.files.length>3) document.getElementById('photoMsg').innerText='Only the first 3 photos are used.'; files.forEach(f=>{ if(f.size>1024*1024){ document.getElementById('photoMsg').innerText+=' '+f.name+' is too large (over 1 MB).'; return; } const r=new FileReader(); r.onload=e=>{ photos.push(e.target.result); const im=document.createElement('img'); im.alt='Uploaded property photo'; im.src=e.target.result; document.getElementById('thumbs').appendChild(im); if(photos[0]) usePhoto('siteImg',photos[0]);
+function loadPhotos(inp){ photos=[]; photoFiles=[...inp.files].slice(0,3); document.getElementById('thumbs').innerHTML=''; document.getElementById('photoMsg').innerText=''; const files=[...inp.files].slice(0,3); if(inp.files.length>3) document.getElementById('photoMsg').innerText='Only the first 3 photos are used.'; files.forEach(f=>{ if(f.size>1024*1024){ document.getElementById('photoMsg').innerText+=' '+f.name+' is too large (over 1 MB).'; return; } const r=new FileReader(); r.onload=e=>{ photos.push(e.target.result); const im=document.createElement('img'); im.alt='Uploaded property photo'; im.src=e.target.result; document.getElementById('thumbs').appendChild(im); if(photos[0]) usePhoto('siteImg',photos[0]);
 if(photos[1]) usePhoto('siteImg2',photos[1]);
 if(photos[2]) usePhoto('siteImg3',photos[2]); }; r.readAsDataURL(f); }); }
 function setTpl(t,el){ currentTpl=t; document.querySelectorAll('.tplbtn').forEach(b=>b.classList.remove('on')); if(el) el.classList.add('on'); const p=document.getElementById('sitePrev'); if(t=='classic') p.style.fontFamily='Arial'; if(t=='luxe') p.style.fontFamily='Georgia,serif'; if(t=='sanctuary') p.style.fontFamily='Georgia,serif'; if(t=='horizon') p.style.fontFamily='Arial'; }
@@ -450,6 +483,18 @@ function topLoginClick(){ const btn=document.getElementById('topLoginBtn'); if(b
 async function loadMe(){ const r=await fetch('/api/me'); const d=await r.json(); const flLock=document.getElementById('flyerLock'), flCont=document.getElementById('flyerContent'); if(d.user){ if(flLock) flLock.style.display='none'; if(flCont) flCont.style.display='block'; document.getElementById('accountCard').style.display='block'; document.getElementById('auth').style.display='none'; const tb=document.getElementById('topLoginBtn'); if(tb) tb.innerText='Logout'; document.getElementById('topUser').innerText='Logged in: '+d.user.email+' • '+d.user.credits+' credits'; document.getElementById('credits').innerText='Credits left: '+d.user.credits; document.getElementById('credits2').innerText=d.user.credits; document.getElementById('authMsg').innerText='Logged in as '+d.user.email; const m=await fetch('/api/my'); const md=await m.json(); document.getElementById('myList').innerHTML=md.items.map(x=>'<div style="border:1px solid #eee;padding:10px;border-radius:10px;margin-top:8px"><b>'+esc(x.address||x.title||'')+'</b> — '+esc(String(x.listing_text||x.description||'').slice(0,120))+'</div>').join('')||'No generations yet.'; } else { if(flLock) flLock.style.display='block'; if(flCont) flCont.style.display='none'; document.getElementById('accountCard').style.display='none'; const tb2=document.getElementById('topLoginBtn'); if(tb2) tb2.innerText='Login / Register'; const aa=document.getElementById('auth'); if(aa) aa.style.display='block'; document.getElementById('topUser').innerText='Not logged in'; document.getElementById('credits').innerText='Credits left: -'; } }
 async function generate(){
   const body={address:document.getElementById('address').value,price:document.getElementById('price').value,beds,baths,sqft:document.getElementById('sqft').value,type:document.getElementById('type').value,tone:document.getElementById('tone').value,length:document.getElementById('length').value,features:document.getElementById('features').value};
+  let photo_keys=[];
+  if(photoFiles.length){
+   try{
+    const fd=new FormData(); photoFiles.forEach(f=>fd.append('photos',f));
+    const up=await fetch('/api/photos/upload',{method:'POST',body:fd});
+    const ud=await up.json().catch(()=>({}));
+    if(up.ok && Array.isArray(ud.keys)) photo_keys=ud.keys;
+    else if(up.status===401){ /* not logged in: keep preview-only photos, do not block Generate */ }
+    else if(up.status!==503){ document.getElementById('photoMsg').innerText='Photo upload failed: '+(ud.error||'Error')+'. Preview photos are still shown.'; }
+   }catch(e){ /* offline / R2 down: keep working with preview photos */ }
+  }
+  body.photo_keys=photo_keys;
   const r=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const d=await r.json();
   if(!r.ok){ alert(d.error||'Error'); return; }
@@ -467,9 +512,9 @@ async function generate(){
     const qrText=encodeURIComponent((o.addr||'Property')+' - '+(o.price||'')+' | Contact: '+(document.getElementById('agentPhone').value||'https://acelisto.com'));
     qrEl.src=qrEndpoint+qrText;
   }
-  if(photos[0]) usePhoto('siteImg',photos[0]);
-  if(photos[1]) usePhoto('siteImg2',photos[1]);
-  if(photos[2]) usePhoto('siteImg3',photos[2]);
+  if(photo_keys[0]) usePhoto('siteImg','/api/photos/'+encodeURIComponent(photo_keys[0])); else if(photos[0]) usePhoto('siteImg',photos[0]);
+  if(photo_keys[1]) usePhoto('siteImg2','/api/photos/'+encodeURIComponent(photo_keys[1])); else if(photos[1]) usePhoto('siteImg2',photos[1]);
+  if(photo_keys[2]) usePhoto('siteImg3','/api/photos/'+encodeURIComponent(photo_keys[2])); else if(photos[2]) usePhoto('siteImg3',photos[2]);
   loadMe();
   window.scrollTo({top:document.getElementById('mainOut').offsetTop-100,behavior:'smooth'});
 }
@@ -518,7 +563,7 @@ function openLegal(type){
     b.innerHTML='<p><b>Last updated: 2026</b></p><p>Welcome to <b>AceListo™</b> (acelisto.com). By creating an account or using our AI listing generator, you agree to these terms.</p><p><b>1. Service & AI Content:</b> AceListo provides AI-generated property descriptions, social captions, and print-ready PDF flyers. You are responsible for reviewing all generated text for accuracy and compliance with local real estate, MLS, Zillow, and Fair Housing rules before publishing.</p><p><b>2. Credits & Refunds:</b> New accounts receive 3 free listings. Paid plans renew monthly and include a 30-day money-back guarantee if fewer than 10 credits have been used.</p><p><b>3. Acceptable Use:</b> Automated scraping, multi-account abuse, or illegal content is prohibited.</p>';
   } else {
     t.innerText='Privacy Policy';
-    b.innerHTML='<p><b>Last updated: 2026</b></p><p><b>AceListo™</b> respects your privacy and complies with GDPR and CCPA standards.</p><p><b>1. Data We Collect:</b> We store your email address, encrypted password hash, credit balance, and generated text history to operate your account. <b>Uploaded property photos are processed strictly in your browser and are never uploaded or stored on our servers.</b></p><p><b>2. Third-Party Services:</b> Payments are securely processed by Stripe. Transactional emails are delivered via Resend. We never sell your personal data.</p><p><b>3. Your Rights:</b> You may request account deletion at any time by contacting support@acelisto.com.</p>';
+    b.innerHTML='<p><b>Last updated: 2026</b></p><p><b>AceListo™</b> respects your privacy and complies with GDPR and CCPA standards.</p><p><b>1. Data We Collect:</b> We store your email address, encrypted password hash, credit balance, and generated text history to operate your account. <b>Uploaded property photos are stored securely in Cloudflare R2 and linked to your listing, so you can see them again later.</b></p><p><b>2. Third-Party Services:</b> Payments are securely processed by Stripe. Transactional emails are delivered via Resend. We never sell your personal data.</p><p><b>3. Your Rights:</b> You may request account deletion at any time by contacting support@acelisto.com.</p>';
   }
   m.style.display='block';
 }
