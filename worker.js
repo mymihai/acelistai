@@ -508,5 +508,6 @@ if(location.search.includes('paid=')){
   alert('✅ Payment received! Your credits have been added to your account.');
   history.replaceState(null,'',location.pathname);
 }
+const initQr=document.getElementById('qrImg'); if(initQr) initQr.src = atob('aHR0cHM6Ly9hcGkucXJzZXJ2ZXIuY29tL3YxL2NyZWF0ZS1xci1jb2RlLz9zaXplPTEyMHgxMjAmZGF0YT0=') + encodeURIComponent('https://acelisto.com');
 loadMe(); checkResetHash();
 </script></body></html>`;
