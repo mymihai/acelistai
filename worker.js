@@ -511,7 +511,7 @@ async function generate(){
   document.getElementById('flyerOut').innerText=o.main+'\\n\\n'+o.addr+' • '+o.price+' • Contact: '+(document.getElementById('agentName').value||'Agent');
     const qrEl=document.getElementById('qrImg');
   if(qrEl){
-    const qrText=encodeURIComponent((o.addr||'Property')+' - '+(o.price||'')+' | Contact: '+(document.getElementById('agentPhone').value||'https://acelisto.com'));
+    const qrUrl='https://acelisto.com/?listing='+encodeURIComponent((o.addr||'Property')+' - '+(o.price||'')+' | Contact: '+(document.getElementById('agentPhone').value||'')); const qrText=encodeURIComponent(qrUrl);
     qrEl.src=qrEndpoint+qrText;
   }
   if(photo_keys[0]) usePhoto('siteImg','/api/photos/'+encodeURIComponent(photo_keys[0])); else if(photos[0]) usePhoto('siteImg',photos[0]);
