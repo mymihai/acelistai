@@ -425,6 +425,8 @@ const HTML=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta nam
 <div class="card" id="pricing"><h2>💰 Pricing - USD</h2><p>Start free with 3 listings. Need more? Pick a plan below.</p><div class="price"><div class="plan"><h3>Free</h3><h2>$0</h2><p>3 AI listings, one time<br>PDF Flyers &amp; QR Codes</p><br><button class="btn2" onclick="document.getElementById('create').scrollIntoView({behavior:'smooth'})">Start Free</button></div><div class="plan"><h3>Starter</h3><h2>$5 / month</h2><p>10 AI listings / month<br>PDF Flyers &amp; QR Codes</p><br><button class="btn" onclick="buyPlan('starter')">Get Starter</button></div><div class="plan pop"><span class="badge">MOST POPULAR</span><h3>Pro</h3><h2>$12 / month</h2><p>50 AI listings / month<br>Unlimited Flyers &amp; QR Codes</p><br><button class="btn" onclick="buyPlan('pro')">Get Pro</button></div><div class="plan"><h3>Business</h3><h2>$39 / month</h2><p>200 AI listings / month<br>Priority AI + Agency Flyers</p><br><button class="btn" onclick="buyPlan('business')">Get Business</button></div></div><p style="font-size:13px;color:#666">30-day money-back guarantee if you used fewer than 10 credits.</p></div>
 <div class="card" style="text-align:center;padding:18px"><h2 style="margin:6px">Your first 3 listings are on us.</h2><button class="btn" style="max-width:300px" onclick="document.getElementById('create').scrollIntoView()">Start Free →</button></div>
 </main>
+<footer style="max-width:1100px;margin:24px auto 40px auto;padding:18px;text-align:center;color:#595959;font-size:13px;border-top:1px solid #E5E7EB">© 2026 <b>AceListo™</b> — AI Listing Studio. All rights reserved. &nbsp;•&nbsp; <a href="#" onclick="openLegal('terms');return false;" style="color:#0A1A3A;font-weight:700">Terms of Service</a> &nbsp;•&nbsp; <a href="#" onclick="openLegal('privacy');return false;" style="color:#0A1A3A;font-weight:700">Privacy Policy</a> &nbsp;•&nbsp; <a href="mailto:support@acelisto.com" style="color:#0A1A3A;font-weight:700">Contact</a></footer>
+<div id="legalModal" style="display:none;position:fixed;inset:0;background:rgba(10,26,58,.65);z-index:50;padding:20px;overflow-y:auto" onclick="if(event.target===this)this.style.display='none'"><div style="max-width:680px;margin:40px auto;background:#fff;border-radius:20px;padding:28px;color:#0A1A3A"><div style="display:flex;justify-content:space-between;align-items:center"><h2 id="legalTitle" style="margin:0">Terms of Service</h2><button class="btn2" onclick="document.getElementById('legalModal').style.display='none'">Close ✕</button></div><div id="legalBody" style="margin-top:14px;font-size:14px;line-height:1.6;color:#374151"></div></div></div>
 <div class="cookie" id="cookieBar" role="region" aria-label="Cookie notice">🍪 We use cookies to improve your experience. <button class="btn" onclick="acceptCookies()">Got it</button></div>
 <script>
 let beds=3,baths=2,currentTpl='classic',photos=[]; const demoImg="https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=1200&q=80";
@@ -509,5 +511,17 @@ if(location.search.includes('paid=')){
   history.replaceState(null,'',location.pathname);
 }
 const initQr=document.getElementById('qrImg'); if(initQr) initQr.src = atob('aHR0cHM6Ly9hcGkucXJzZXJ2ZXIuY29tL3YxL2NyZWF0ZS1xci1jb2RlLz9zaXplPTEyMHgxMjAmZGF0YT0=') + encodeURIComponent('https://acelisto.com');
+function openLegal(type){
+  const t=document.getElementById('legalTitle'), b=document.getElementById('legalBody'), m=document.getElementById('legalModal');
+  if(type==='terms'){
+    t.innerText='Terms of Service';
+    b.innerHTML='<p><b>Last updated: 2026</b></p><p>Welcome to <b>AceListo™</b> (acelisto.com). By creating an account or using our AI listing generator, you agree to these terms.</p><p><b>1. Service & AI Content:</b> AceListo provides AI-generated property descriptions, social captions, and print-ready PDF flyers. You are responsible for reviewing all generated text for accuracy and compliance with local real estate, MLS, Zillow, and Fair Housing rules before publishing.</p><p><b>2. Credits & Refunds:</b> New accounts receive 3 free listings. Paid plans renew monthly and include a 30-day money-back guarantee if fewer than 10 credits have been used.</p><p><b>3. Acceptable Use:</b> Automated scraping, multi-account abuse, or illegal content is prohibited.</p>';
+  } else {
+    t.innerText='Privacy Policy';
+    b.innerHTML='<p><b>Last updated: 2026</b></p><p><b>AceListo™</b> respects your privacy and complies with GDPR and CCPA standards.</p><p><b>1. Data We Collect:</b> We store your email address, encrypted password hash, credit balance, and generated text history to operate your account. <b>Uploaded property photos are processed strictly in your browser and are never uploaded or stored on our servers.</b></p><p><b>2. Third-Party Services:</b> Payments are securely processed by Stripe. Transactional emails are delivered via Resend. We never sell your personal data.</p><p><b>3. Your Rights:</b> You may request account deletion at any time by contacting support@acelisto.com.</p>';
+  }
+  m.style.display='block';
+}
+
 loadMe(); checkResetHash();
 </script></body></html>`;
